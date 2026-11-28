@@ -1,0 +1,60 @@
+import { byId } from "./dom";
+import { MODE_LABELS } from "./labels";
+import type { HudSnapshot } from "./types";
+import type { AimEngine } from "./wasm/aim_engine";
+
+/** Wires the Ejercicios / Mira tabs and selects the modes panel. */
+export function setupMenuTabs(): void {
+  const tabButtons = Array.from(
+    document.querySelectorAll<HTMLButtonElement>(".menu-tab[data-tab-target]")
+  );
+  const tabPanels: Record<string, HTMLElement> = {
+    modes: byId<HTMLElement>("tab-modes"),
+    crosshair: byId<HTMLElement>("tab-crosshair"),
+  };
+
+  function selectTab(target: string): void {
+    for (const btn of tabButtons) {
+      const selected = btn.dataset.tabTarget === target;
+      btn.classList.toggle("active", selected);
+      btn.setAttribute("aria-selected", String(selected));
+    }
+    for (const [name, panel] of Object.entries(tabPanels)) {
+      panel.classList.toggle("hidden", name !== target);
+    }
+  }
+
+  for (const btn of tabButtons) {
+    btn.addEventListener("click", () => selectTab(btn.dataset.tabTarget || "modes"));
+  }
+  selectTab("modes");
+}
+
+/** Reflects the live round into the menu: pause banner + primary CTA. */
+export function createMenuSync(engine: AimEngine): () => void {
+  const menuOverlay = byId<HTMLElement>("menu-overlay");
+  const pauseBanner = byId<HTMLElement>("pause-banner");
+  const pauseModeName = byId<HTMLElement>("pause-mode-name");
+  const pauseTime = byId<HTMLElement>("pause-time");
+  const pauseScore = byId<HTMLElement>("pause-score");
+  const pauseAcc = byId<HTMLElement>("pause-acc");
+  const playBtn = byId<HTMLButtonElement>("play-btn");
+  const stageActionHint = byId<HTMLElement>("stage-action-hint");
+
+  return function syncMenuState(): void {
+    const hud = engine.get_hud_state() as HudSnapshot;
+    const paused = hud.active && !hud.finished;
+    menuOverlay.dataset.menuState = paused ? "paused" : "idle";
+    pauseBanner.classList.toggle("hidden", !paused);
+    if (paused) {
+      pauseModeName.textContent = MODE_LABELS[hud.mode] || hud.mode;
+      pauseTime.textContent = `${hud.time_remaining.toFixed(1)}s`;
+      pauseScore.textContent = String(hud.score);
+      pauseAcc.textContent = `${hud.accuracy_pct.toFixed(0)}%`;
+    }
+    playBtn.textContent = paused ? "Reanudar" : "Iniciar entrenamiento";
+    stageActionHint.textContent = paused
+      ? "Click en la arena para reanudar"
+      : "Click en la arena para comenzar";
+  };
+}

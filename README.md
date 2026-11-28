@@ -1,0 +1,173 @@
+# AIMT // Valorant 1:1 Aim Trainer
+
+Entrenador de aim web de baja latencia construido con **Rust + WebAssembly + WebGL2** y una interfaz mínima en **Vite + TypeScript**.
+
+El motor corre íntegramente en Rust (`wasm32-unknown-unknown`): cámara, física, raycasting, lógica de ejercicios, telemetría y renderizado WebGL2. El frontend solo aporta UI, captura cruda de mouse y audio sintetizado.
+
+## Características
+
+- **Sensibilidad 1:1 Valorant**: `0.07°/count` por unidad de sensibilidad (5142.857 counts para un giro de 360°), con `cm/360 = 13062.86 / (DPI × sens)`.
+- **FOV Valorant**: 103° horizontal en 16:9 → 70.5328° vertical, constante para cualquier aspect ratio (Hor+).
+- **Raw input** con `requestPointerLock({ unadjustedMovement: true })`, `getCoalescedEvents()` y filtro del primer delta al bloquear.
+- **10 modos de entrenamiento**: Gridshot, Gridshot 3×3 compacto, Headhunter, Variety, Grow, Micro-Flick, Tracking, Reflejos, A-D Strafe y Peeking con oclusión real de cobertura.
+- **Cronómetro desde el primer impacto**: tiempo, puntos y precisión quedan en cero hasta acertar el primer objetivo. Los fallos previos dan feedback pero no cuentan; el timer de 60 s tampoco arranca.
+- **Counter-Strafe**: siempre activo; deadzone de precisión al 28% de la velocidad máxima, dispersión por movimiento y HUD de velocidad.
+- **HUD en tiempo real** y **resumen por ronda con deltas** porcentuales contra la sesión anterior de ese modo, badge de `NUEVO RÉCORD`, mejores marcas en `localStorage` y **editor de mira compatible con Valorant** (import/export de códigos y solo ajustes que existen en el juego).
+- **Arena nocturna teal** con cielo abierto sobre el muro trasero: fondo 100% procedural, sin texturas externas.
+- **Audio procedural** (Web Audio API): disparo, impacto, fallo y penalización por movimiento. Los impactos son solo sonido: no hay punto azul de hit.
+
+## Requisitos
+
+- **Node.js 18+** y npm.
+- **Rust estable** con el target de WebAssembly:
+  ```bash
+  rustup target add wasm32-unknown-unknown
+  ```
+- `wasm-pack` (se instala como dependencia de desarrollo de `web/`, no hace falta instalarlo globalmente).
+
+## Ejecutar en desarrollo
+
+```bash
+cd web
+npm install
+npm run dev
+```
+
+Abrí <http://localhost:5173> en **Chrome o Edge** (recomendado para raw input sin aceleración). `npm run dev` compila el WASM y luego levanta Vite.
+
+## Compilar para producción
+
+```bash
+cd web
+npm run build
+```
+
+Genera `web/dist/` con el HTML, el JS y el `.wasm` optimizado. Para probarlo:
+
+```bash
+npm run preview
+```
+
+Para regenerar únicamente el paquete WASM en `web/src/wasm/`:
+
+```bash
+npm run wasm
+```
+
+## Tests
+
+Desde la raíz del proyecto:
+
+```bash
+cargo test
+cargo check --target wasm32-unknown-unknown
+```
+
+Los tests cubren la cámara 1:1 (360°, clamp de pitch, FOV vertical), raycast rayo-esfera/rayo-AABB, oclusión de cobertura, física de counter-strafe, scoring de los modos, spawns aleatorios con separación mínima en Reflejos, altura de cabeza y no-repetición del Headhunter, layout, tamaño aparente y despeje del piso del 3×3, cap y respawn de Variety sin solapamiento en pantalla, crecimiento/cap/puntos de Grow, ausencia de marcador visual en impactos, TTL de reflejos y la independencia del score de tracking respecto del refresh rate.
+
+## Controles
+
+| Acción | Control |
+| --- | --- |
+| Capturar el mouse | Click en la arena o botón **Iniciar entrenamiento** / **Reanudar** |
+| Apuntar | Mouse |
+| Disparar / trackear | Click izquierdo |
+| Moverse lateralmente | `A` / `D` |
+| Avanzar / retroceder (solo Picking) | `W` / `S` |
+| Reiniciar ronda | `R` |
+| Liberar mouse / menú | `Esc` |
+
+## Modos
+
+| Modo | Objetivo | Métricas |
+| --- | --- | --- |
+| **Aim // Gridshot** | 3 objetivos simultáneos en una cuadrícula 4×3, reaparecen sin repetir slot | Puntos, precisión, racha |
+| **Aim // Gridshot 3×3** | 3 objetivos simultáneos en un bloque 3×3 cercano y grande (9 slots, respawn en slot libre) | Puntos, precisión, racha |
+| **Aim // Headhunter** | 1 objetivo a la vez en horizontal, siempre a 1.65 m (altura de cabeza), sin repetir la misma posición | Puntos, precisión, racha |
+| **Aim // Variety** | Hasta 12 objetivos a distintas distancias (tamaños variados); al romperlos reaparecen | Puntos, precisión, racha |
+| **Aim // Grow** | Aparecen chicos y crecen con el tiempo; al llegar al tamaño máximo se van sin penalizar. Más chicos = más puntos | Puntos, precisión, racha |
+| **Aim // Micro-Flick** | Objetivos chicos a mayor distancia | Puntos, precisión, racha |
+| **Tracking** | Objetivo móvil con cambios de dirección; mantener el clic sobre él | % de tiempo en objetivo, puntos |
+| **Reflejos** | Un objetivo a la vez en posición aleatoria; TTL 0.75 s y bonus por reacción rápida | Reacción promedio (ms), precisión |
+| **A-D // Strafe** | Disparar en movimiento frenando con counter-strafe | % de tiros en deadzone, precisión |
+| **Peeking // Peek** | Limpiar ángulos detrás de cobertura central | Peek-to-hit (ms), precisión |
+
+## Sensibilidad
+
+La sensibilidad se aplica directo, sin escalado adicional: `grados_por_count = 0.07 × sens` (5142.857 counts para 360° con sens 1.0). El FOV vertical es fijo (70.5328°), así que el horizontal se mantiene en 103° a 16:9 y crece con el aspect ratio (Hor+).
+
+Chrome/Edge entregan `movementX` en píxeles físicos sin escalar; Firefox/Safari lo entregan en CSS px escalados por `devicePixelRatio`, y la app lo normaliza automáticamente. Para raw input real (sin aceleración del sistema) usá Chrome/Edge.
+
+## Mira (crosshair)
+
+El editor usa el modelo de Valorant y solo permite valores que existen en el juego:
+
+| Ajuste | Rango |
+| --- | --- |
+| Color | 8 presets + custom hex |
+| Outlines | on/off · opacidad 0–1 · grosor 1–6 |
+| Punto central | on/off · opacidad 0–1 · tamaño 1–6 |
+| Inner lines | on/off · opacidad 0–1 · largo 0–20 · vertical 0–20 · grosor 0–10 · offset 0–20 · error de movimiento/disparo con multiplicador 0–3 |
+| Outer lines | on/off · opacidad 0–1 · largo 0–10 · vertical 0–10 · grosor 0–10 · offset 0–40 · error de movimiento/disparo con multiplicador 0–3 |
+
+- **Exportar** genera un código `0;P;...` canónico y lo copia al portapapeles.
+- **Importar** acepta códigos de Valorant (secciones `P/A/S/NAME`): aplica la sección primaria, ignora ADS/sniper (no aplican al trainer) y clampea valores fuera de rango.
+- El error de movimiento expande el gap según la velocidad; el de disparo usa un pulso breve al tirar. "Gap fijo con error" desactiva esa expansión.
+- La mira se guarda en `localStorage` y migra automáticamente el formato viejo (`color/length/thickness/gap/dot`).
+
+## Estructura
+
+```
+aimt/
+├── crates/aim-engine/          # Motor Rust
+│   └── src/
+│       ├── camera.rs           # Cámara Valorant 1:1
+│       ├── physics.rs          # Movimiento A-D, fricción, deadzone
+│       ├── raycast.rs          # Rayo-esfera / rayo-AABB / LOS
+│       ├── modes/              # Ejercicios, targets, scoring y HUD
+│       │   ├── mod.rs          # Estado, constantes, step/snapshot
+│       │   ├── spawn.rs        # Spawns y separación en pantalla
+│       │   ├── targets.rs      # Vida, crecimiento y respawn
+│       │   ├── shooting.rs     # Disparos, impactos y scoring
+│       │   ├── tracking.rs     # Modo Tracking
+│       │   └── tests.rs        # Tests del motor (22)
+│       ├── renderer/           # Renderer WebGL2 (glow)
+│       │   ├── mod.rs          # Entrada y frame
+│       │   ├── shaders.rs      # Shaders GLSL
+│       │   ├── materials.rs    # Materiales y colores
+│       │   ├── mesh.rs         # Geometría
+│       │   └── uniforms.rs     # Uniforms por frame
+│       ├── wasm_api.rs         # API wasm-bindgen `AimEngine`
+│       └── lib.rs              # Módulos públicos
+├── docs/                       # Roadmap y planes de implementación
+└── web/
+    ├── index.html
+    ├── src/
+    │   ├── main.ts             # Bootstrap, input, loop y handoff al resumen
+    │   ├── input.ts            # Pointer Lock + input crudo
+    │   ├── hud.ts              # HUD en vivo
+    │   ├── menu.ts             # Tabs, tarjetas y estado del menú
+    │   ├── summary.ts          # Resumen, deltas y récord
+    │   ├── storage.ts          # Bests, sesiones, sensibilidad y mira
+    │   ├── badges.ts           # Badges de mejores marcas
+    │   ├── crosshair-panel.ts  # Editor de mira
+    │   ├── audio.ts            # SFX procedurales
+    │   ├── crosshair.ts        # Renderer de la mira
+    │   ├── valorantCrosshair.ts # Modelo, límites, parser y serializer de códigos
+    │   ├── types.ts            # Tipos compartidos (HUD, tick)
+    │   ├── labels.ts           # Nombres de modos
+    │   ├── dom.ts              # Helpers de DOM
+    │   ├── style.css           # Entry con `@import`
+    │   ├── styles/             # base, hud, menu y summary
+    │   └── wasm/               # Generado por `npm run wasm`
+    └── package.json
+```
+
+## Notas
+
+- El cronómetro y las estadísticas arrancan con el primer impacto: antes de eso podés disparar sin penalización y el reloj sigue en 60.0 s.
+- El resumen compara cada métrica contra la última sesión guardada de ese modo; la primera vez muestra `—` y el badge `NUEVO RÉCORD` aparece solo si superás tu mejor marca.
+- `docs/ROADMAP.md` concentra el backlog de polish; `docs/implementation_plan.md` y `docs/implementation_view_plan.md` son las notas de diseño originales.
+- `web/src/wasm/` es generado y no se versiona; `npm run dev` y `npm run build` lo recrean.
+- Si editás Rust con `npm run dev` ya corriendo, Vite no recompila el WASM: reiniciá el dev server (o corré `npm run wasm`) para ver los cambios.
+- Si la sensación no coincide con Valorant, revisá que la sens del input sea la misma, que no haya zoom de página y usá Chrome/Edge.

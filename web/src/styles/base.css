@@ -1,0 +1,81 @@
+:root {
+  --bg: #0b0f17;
+  --panel: rgba(16, 22, 34, 0.92);
+  --border: rgba(255, 255, 255, 0.09);
+  --text: #eef2f8;
+  --muted: #8c9bb3;
+  --accent: #ff4655;
+  --cyan: #00f5d4;
+  --ok: #22e58a;
+
+  /* Menu & Pause Console Tokens */
+  --menu-bg: #0b0e14;
+  --menu-surface: #111620;
+  --menu-surface-hover: #151c28;
+  --menu-surface-active: #182030;
+  --menu-border: #1e2634;
+  --menu-border-strong: #2d384b;
+  --menu-ink: #f1f5f9;
+  --menu-muted: #8e9bad;
+  --menu-accent: #ff4655;
+  --menu-accent-hover: #ff5866;
+  --menu-ok: #2dd4bf;
+  --menu-radius: 4px;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Public Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--menu-accent);
+  color: #ffffff;
+}
+
+#arena-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+#arena-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+  background:
+    radial-gradient(
+      ellipse at 50% 48%,
+      rgba(0, 0, 0, 0) 42%,
+      rgba(2, 5, 9, 0.22) 78%,
+      rgba(1, 3, 6, 0.45) 100%
+    ),
+    linear-gradient(
+      to bottom,
+      rgba(1, 3, 6, 0.22) 0%,
+      rgba(1, 3, 6, 0) 18%,
+      rgba(1, 3, 6, 0) 78%,
+      rgba(1, 3, 6, 0.20) 100%
+    );
+}
+
+.hidden {
+  display: none !important;
+}
+

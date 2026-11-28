@@ -1,0 +1,127 @@
+use super::*;
+
+impl ExerciseState {
+    pub(super) fn handle_single_shot(
+        &mut self,
+        eye: Vec3,
+        aim_dir: Vec3,
+        physics: &PlayerPhysics,
+        events: &mut FrameEvents,
+    ) {
+        events.shot_fired = true;
+
+        let accurate = physics.is_counter_strafe_accurate();
+
+        let enforce_strafe = self.mode.allows_movement() && self.counter_strafe_enabled;
+        let shot_dir = if enforce_strafe && !accurate {
+            events.move_penalty = true;
+            let spread = physics.movement_spread_rad(true);
+            self.apply_spread(aim_dir, spread)
+        } else {
+            aim_dir
+        };
+
+        let wall_hit_dist = nearest_wall_hit(eye, shot_dir, &self.walls);
+
+        let mut best_idx: Option<usize> = None;
+        let mut best_dist = wall_hit_dist.unwrap_or(f32::INFINITY);
+
+        for (i, t) in self.targets.iter().enumerate() {
+            if let Some(d) = intersect_ray_sphere(eye, shot_dir, t.pos, t.radius) {
+                if d < best_dist {
+                    best_dist = d;
+                    best_idx = Some(i);
+                }
+            }
+        }
+
+        if let Some(idx) = best_idx {
+            // The first hit starts the round: time, score and accuracy begin
+            // with this shot.
+            self.started = true;
+            self.shots += 1;
+            if accurate {
+                self.accurate_shots += 1;
+            }
+
+            let removed = self.targets.remove(idx);
+            self.hits += 1;
+            self.streak += 1;
+            self.best_streak = self.best_streak.max(self.streak);
+            let base_points = match self.mode {
+                ExerciseMode::Variety => variety_points(removed.radius),
+                ExerciseMode::Grow => grow_points(removed.radius),
+                ExerciseMode::Reflex => {
+                    let ttl = removed.ttl.unwrap_or(REFLEX_TTL);
+                    let remaining = ((ttl - removed.age) / ttl).clamp(0.0, 1.0);
+                    (50.0 + 150.0 * remaining).round() as i32
+                }
+                _ => 100,
+            };
+            self.score += base_points + (self.streak.min(10) as i32 * 10);
+            events.hit = true;
+
+            if let Some(vis_time) = removed.visible_since {
+                let reaction_ms = ((self.clock - vis_time) * 1000.0).max(0.0);
+                self.reaction_sum_ms += reaction_ms;
+                self.reaction_count += 1;
+            }
+
+            match self.mode {
+                ExerciseMode::AimGrid => self.spawn_grid_target(0.42, 4.8, 2.4, -12.0, 4, 3, 1.85),
+                ExerciseMode::AimGrid3x3 => {
+                    self.spawn_grid_target(0.55, 3.2, 2.4, -7.0, 3, 3, 1.85)
+                }
+                ExerciseMode::AimMicro => self.spawn_grid_target(0.21, 3.2, 1.5, -16.0, 4, 3, 1.85),
+                ExerciseMode::Headhunter => self.spawn_headhunter_target(),
+                ExerciseMode::Variety => {
+                    // Ramp up to the cap, then keep the screen populated.
+                    let to_spawn = if self.targets.len() + 1 < VARIETY_MAX_ALIVE {
+                        2
+                    } else {
+                        1
+                    };
+                    for _ in 0..to_spawn {
+                        if self.targets.len() >= VARIETY_MAX_ALIVE {
+                            break;
+                        }
+                        self.spawn_variety_target();
+                    }
+                }
+                ExerciseMode::Grow => {}
+                ExerciseMode::Reflex => {
+                    self.reflex_cooldown = self.rng.range(REFLEX_COOLDOWN_MIN, REFLEX_COOLDOWN_MAX)
+                }
+                ExerciseMode::AdStrafe => self.spawn_ad_target(),
+                ExerciseMode::Peeking => self.spawn_peek_target(),
+                ExerciseMode::Tracking => {}
+            }
+        } else {
+            if self.started {
+                self.shots += 1;
+                if accurate {
+                    self.accurate_shots += 1;
+                }
+                self.misses += 1;
+                self.streak = 0;
+                self.score = (self.score - 25).max(0);
+            }
+            events.miss = true;
+            if let Some(wd) = wall_hit_dist {
+                self.impacts.push(ImpactMarker {
+                    pos: eye + shot_dir * wd,
+                    ttl: 0.35,
+                });
+            }
+        }
+    }
+
+    pub(super) fn apply_spread(&mut self, dir: Vec3, max_angle_rad: f32) -> Vec3 {
+        let angle = self.rng.range(0.35 * max_angle_rad, max_angle_rad);
+        let theta = self.rng.range(0.0, std::f32::consts::TAU);
+        let up = if dir.y.abs() < 0.9 { Vec3::Y } else { Vec3::X };
+        let tangent = dir.cross(up).normalize();
+        let bitangent = dir.cross(tangent).normalize();
+        (dir + (tangent * theta.cos() + bitangent * theta.sin()) * angle.tan()).normalize()
+    }
+}

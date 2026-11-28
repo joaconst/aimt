@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <title>AIMT</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="arena-canvas"></canvas>
+
+      <!-- Soft screen vignette above the canvas, below HUD/crosshair -->
+      <div id="arena-vignette" aria-hidden="true"></div>
+
+      <!-- Custom Crosshair -->
+      <div id="crosshair" aria-hidden="true"></div>
+
+      <!-- In-game HUD -->
+      <header id="hud" class="hud hidden">
+        <div class="hud-pill">
+          <span class="hud-label">TIEMPO</span>
+          <span id="hud-time" class="hud-value">60.0s</span>
+        </div>
+        <div class="hud-pill accent">
+          <span class="hud-label">PUNTOS</span>
+          <span id="hud-score" class="hud-value">0</span>
+        </div>
+        <div class="hud-pill">
+          <span class="hud-label">PRECISIÓN</span>
+          <span id="hud-acc" class="hud-value">0%</span>
+        </div>
+        <div class="hud-pill">
+          <span class="hud-label" id="hud-extra-label">RACHA</span>
+          <span id="hud-extra" class="hud-value">0</span>
+        </div>
+      </header>
+
+      <!-- Counter-Strafe Velocity Indicator (visible in A-D / Picking) -->
+      <div id="strafe-hud" class="strafe-hud hidden">
+        <div class="strafe-header">
+          <span>VELOCIDAD / DEADZONE</span>
+          <span id="strafe-status" class="strafe-badge ok">PRECISO</span>
+        </div>
+        <div class="strafe-bar-bg">
+          <div id="strafe-deadzone-mark" class="strafe-deadzone"></div>
+          <div id="strafe-bar-fill" class="strafe-bar-fill"></div>
+        </div>
+      </div>
+
+      <div id="lock-hint" class="lock-hint hidden">
+        Click en la arena para bloquear el mouse • <strong>R</strong> reiniciar • <strong>ESC</strong> menú
+      </div>
+
+      <!-- Main Menu / Pause Overlay -->
+      <main id="menu-overlay" class="menu-overlay" data-menu-state="idle">
+        <aside class="menu-shell" aria-label="Menú principal">
+          <header class="menu-header">
+            <div class="menu-brand-wrap">
+              <svg
+                class="brand-mark"
+                width="18"
+                height="18"
+                viewBox="0 0 18 18"
+                fill="none"
+                aria-hidden="true"
+              >
+                <circle cx="9" cy="9" r="6.5" stroke="currentColor" stroke-width="1.5" />
+                <path
+                  d="M9 1.5V4.5M9 13.5V16.5M1.5 9H4.5M13.5 9H16.5"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="square"
+                />
+                <circle cx="9" cy="9" r="1.5" fill="#ff4655" />
+              </svg>
+              <h1>AIMT</h1>
+            </div>
+
+            <div class="sens-control">
+              <label for="sens-input">Sensibilidad</label>
+              <input
+                id="sens-input"
+                type="number"
+                value="1.00"
+                min="0.01"
+                max="10.00"
+                step="0.01"
+              />
+            </div>
+          </header>
+
+          <section id="pause-banner" class="pause-banner hidden" aria-live="polite">
+            <div class="pause-title-row">
+              <span class="pause-indicator">
+                <span class="pause-dot" aria-hidden="true"></span>
+                En pausa
+              </span>
+              <span id="pause-mode-name" class="pause-mode">Gridshot</span>
+            </div>
+            <div class="pause-metrics">
+              <div class="pause-metric">
+                <span class="pause-metric-label">Restante</span>
+                <strong id="pause-time">60.0s</strong>
+              </div>
+              <div class="pause-metric">
+                <span class="pause-metric-label">Puntos</span>
+                <strong id="pause-score">0</strong>
+              </div>
+              <div class="pause-metric">
+                <span class="pause-metric-label">Precisión</span>
+                <strong id="pause-acc">0%</strong>
+              </div>
+            </div>
+          </section>
+
+          <nav class="menu-tabs" role="tablist" aria-label="Secciones del menú">
+            <button
+              id="tab-btn-modes"
+              class="menu-tab active"
+              type="button"
+              role="tab"
+              aria-selected="true"
+              aria-controls="tab-modes"
+              data-tab-target="modes"
+            >
+              Ejercicios
+            </button>
+            <button
+              id="tab-btn-crosshair"
+              class="menu-tab"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="tab-crosshair"
+              data-tab-target="crosshair"
+            >
+              Mira
+            </button>
+          </nav>
+
+          <div class="menu-body">
+            <section
+              id="tab-modes"
+              class="tab-panel"
+              role="tabpanel"
+              aria-labelledby="tab-btn-modes"
+            >
+              <div class="modes-toolbar">
+                <h2 class="section-title">Modos disponibles</h2>
+              </div>
+
+              <div id="mode-grid" class="mode-list">
+                <button class="mode-card active" type="button" data-mode="aim_grid">
+                  <span class="mode-main">
+                    <span class="mode-title">Gridshot</span>
+                    <span class="mode-desc">3 objetivos estáticos en cuadrícula para velocidad y flicking.</span>
+                  </span>
+                  <span class="mode-best" data-best="aim_grid">Mejor: --</span>
+                </button>
+                <button class="mode-card" type="button" data-mode="aim_grid_3x3">
+                  <span class="mode-main">
+                    <span class="mode-title">Gridshot 3×3</span>
+                    <span class="mode-desc">Cuadrícula 3×3 compacta con respawn inmediato en slot libre.</span>
+                  </span>
+                  <span class="mode-best" data-best="aim_grid_3x3">Mejor: --</span>
+                </button>
+                <button class="mode-card" type="button" data-mode="headhunter">
+                  <span class="mode-main">
+                    <span class="mode-title">Headhunter</span>
+                    <span class="mode-desc">Un objetivo por vez en línea horizontal a altura de cabeza.</span>
+                  </span>
+                  <span class="mode-best" data-best="headhunter">Mejor: --</span>
+                </button>
+                <button class="mode-card" type="button" data-mode="variety">
+                  <span class="mode-main">
+                    <span class="mode-title">Variety</span>
+                    <span class="mode-desc">Múltiples objetivos a distintas distancias y tamaños.</span>
+                  </span>
+                  <span class="mode-best" data-best="variety">Mejor: --</span>
+                </button>
+                <button class="mode-card" type="button" data-mode="grow">
+                  <span class="mode-main">
+                    <span class="mode-title">Grow</span>
+                    <span class="mode-desc">Aparecen chicos y crecen; menor tamaño suma más puntos.</span>
+                  </span>
+                  <span class="mode-best" data-best="grow">Mejor: --</span>
+                </button>
+                <button class="mode-card" type="button" data-mode="aim_micro">
+                  <span class="mode-main">
+                    <span class="mode-title">Micro-Flick</span>
+                    <span class="mode-desc">Objetivos reducidos a media y larga distancia para micro-ajustes.</span>
+                  </span>
+                  <span class="mode-best" data-best="aim_micro">Mejor: --</span>
+                </button>
+                <button class="mode-card" type="button" data-mode="tracking">
+                  <span class="mode-main">
+                    <span class="mode-title">Tracking</span>
+                    <span class="mode-desc">Seguimiento continuo sobre objetivo móvil con cambios de dirección.</span>
+                  </span>
+                  <span class="mode-best" data-best="tracking">Mejor: --</span>
+                </button>
+                <button class="mode-card" type="button" data-mode="reflex">
+                  <span class="mode-main">
+                    <span class="mode-title">Reflejos</span>
+                    <span class="mode-desc">Un objetivo aleatorio durante 0,75 s con bonus por reacción.</span>
+                  </span>
+                  <span class="mode-best" data-best="reflex">Mejor: --</span>
+                </button>
+                <button class="mode-card" type="button" data-mode="ad_strafe">
+                  <span class="mode-main">
+                    <span class="mode-title">A-D Strafe</span>
+                    <span class="mode-desc">Desplazamiento lateral con A/D frenando justo al disparar.</span>
+                  </span>
+                  <span class="mode-best" data-best="ad_strafe">Mejor: --</span>
+                </button>
+                <button class="mode-card" type="button" data-mode="peeking">
+                  <span class="mode-main">
+                    <span class="mode-title">Peeking</span>
+                    <span class="mode-desc">Asomate desde cobertura con A-D/W-S para limpiar ángulos.</span>
+                  </span>
+                  <span class="mode-best" data-best="peeking">Mejor: --</span>
+                </button>
+              </div>
+            </section>
+
+            <section
+              id="tab-crosshair"
+              class="tab-panel crosshair-bar hidden"
+              role="tabpanel"
+              aria-labelledby="tab-btn-crosshair"
+            >
+              <div class="ch-head">
+                <h2 class="section-title">Ajustes de mira</h2>
+                <div class="ch-actions">
+                  <button id="ch-import" class="btn-mini" type="button">Importar</button>
+                  <button id="ch-export" class="btn-mini" type="button">Exportar</button>
+                  <button id="ch-reset" class="btn-mini" type="button">Restablecer</button>
+                </div>
+              </div>
+
+              <div class="ch-code-row">
+                <input
+                  id="ch-code"
+                  class="ch-code-input"
+                  type="text"
+                  spellcheck="false"
+                  autocomplete="off"
+                  aria-label="Código de mira"
+                  placeholder="Pegá un código de mira (0;P;c;...)"
+                />
+                <span id="ch-status" class="ch-status" aria-live="polite"></span>
+              </div>
+
+              <div class="ch-layout">
+                <div class="ch-group">
+                  <div class="ch-group-title">Base</div>
+                  <div class="ch-fields">
+                    <label class="ch-field">
+                      <span class="ch-field-head"><span>Color</span></span>
+                      <select id="ch-color">
+                        <option value="0">Blanco</option>
+                        <option value="1">Verde</option>
+                        <option value="2">Amarillo verdoso</option>
+                        <option value="3">Verde amarillento</option>
+                        <option value="4">Amarillo</option>
+                        <option value="5">Cian</option>
+                        <option value="6">Rosa</option>
+                        <option value="7">Rojo</option>
+                        <option value="8">Personalizado</option>
+                      </select>
+                    </label>
+                    <label class="ch-field" id="ch-custom-row">
+                      <span class="ch-field-head"><span>Color custom</span></span>
+                      <input id="ch-custom" type="color" value="#00f5d4" />
+                    </label>
+                  </div>
+
+                  <div class="ch-toggles">
+                    <label class="ch-toggle">
+                      <input id="ch-outlines" type="checkbox" checked /> Contorno
+                    </label>
+                    <label class="ch-toggle">
+                      <input id="ch-dot" type="checkbox" /> Punto central
+                    </label>
+                    <label class="ch-toggle">
+                      <input id="ch-override-error" type="checkbox" /> Gap fijo con error
+                    </label>
+                  </div>
+
+                  <div class="ch-fields">
+                    <label class="ch-field">
+                      <span class="ch-field-head"><span>Opacidad contorno</span><output id="ch-outline-opacity-out"></output></span>
+                      <input id="ch-outline-opacity" type="range" min="0" max="1" step="0.001" value="0.5" />
+                    </label>
+                    <label class="ch-field">
+                      <span class="ch-field-head"><span>Grosor contorno</span><output id="ch-outline-thickness-out"></output></span>
+                      <input id="ch-outline-thickness" type="range" min="1" max="6" step="1" value="1" />
+                    </label>
+                    <label class="ch-field">
+                      <span class="ch-field-head"><span>Opacidad punto</span><output id="ch-dot-opacity-out"></output></span>
+                      <input id="ch-dot-opacity" type="range" min="0" max="1" step="0.001" value="1" />
+                    </label>
+                    <label class="ch-field">
+                      <span class="ch-field-head"><span>Tamaño punto</span><output id="ch-dot-thickness-out"></output></span>
+                      <input id="ch-dot-thickness" type="range" min="1" max="6" step="1" value="2" />
+                    </label>
+                  </div>
+                </div>
+
+                <details class="ch-group" open>
+                  <summary class="ch-group-title">Líneas internas</summary>
+                  <div class="ch-toggles">
+                    <label class="ch-toggle"><input id="ch-inner-show" type="checkbox" checked /> Mostrar</label>
+                    <label class="ch-toggle"><input id="ch-inner-linked" type="checkbox" checked /> Vertical = largo</label>
+                  </div>
+                  <div class="ch-fields">
+                    <label class="ch-field">
+                      <span class="ch-field-head"><span>Opacidad</span><output id="ch-inner-opacity-out"></output></span>
+                      <input id="ch-inner-opacity" type="range" min="0" max="1" step="0.001" value="1" />
+                    </label>
+                    <label class="ch-field">
+                      <span class="ch-field-head"><span>Largo</span><output id="ch-inner-length-out"></output></span>
+                      <input id="ch-inner-length" type="range" min="0" max="20" step="1" value="6" />
+                    </label>
+                    <label class="ch-field">
+                      <span class="ch-field-head"><span>Vertical</span><output id="ch-inner-vertical-out"></output></span>
+                      <input id="ch-inner-vertical" type="range" min="0" max="20" step="1" value="6" />
+                    </label>
+                    <label class="ch-field">
+                      <span class="ch-field-head"><span>Grosor</span><output id="ch-inner-thickness-out"></output></span>
+                      <input id="ch-inner-thickness" type="range" min="0" max="10" step="1" value="2" />
+                    </label>
+                    <label class="ch-field">
+                      <span class="ch-field-head"><span>Separación</span><output id="ch-inner-offset-out"></output></span>
+                      <input id="ch-inner-offset" type="range" min="0" max="20" step="1" value="3" />
+                    </label>
+                    <label class="ch-field">
+                      <span class="ch-field-head"><span>Mult. movimiento</span><output id="ch-inner-move-mult-out"></output></span>
+                      <input id="ch-inner-move-mult" type="range" min="0" max="3" step="0.01" value="1" />
+                    </label>
+                    <label class="ch-field">
+                      <span class="ch-field-head"><span>Mult. disparo</span><output id="ch-inner-fire-mult-out"></output></span>
+                      <input id="ch-inner-fire-mult" type="range" min="0" max="3" step="0.01" value="1" />
+                    </label>
+                  </div>
+                  <div class="ch-toggles">
+                    <label class="ch-toggle"><input id="ch-inner-move" type="checkbox" /> Error de movimiento</label>
+                    <label class="ch-toggle"><input id="ch-inner-fire" type="checkbox" /> Error de disparo</label>
+                  </div>
+                </details>
+
+                <details class="ch-group">
+                  <summary class="ch-group-title">Líneas externas</summary>
+                  <div class="ch-toggles">
+                    <label class="ch-toggle"><input id="ch-outer-show" type="checkbox" /> Mostrar</label>
+                    <label class="ch-toggle"><input id="ch-outer-linked" type="checkbox" checked /> Vertical = largo</label>
+                  </div>
+                  <div class="ch-fields">
+                    <label class="ch-field">
+                      <span class="ch-field-head"><span>Opacidad</span><output id="ch-outer-opacity-out"></output></span>
+                      <input id="ch-outer-opacity" type="range" min="0" max="1" step="0.001" value="0.35" />
+                    </label>
+                    <label class="ch-field">
+                      <span class="ch-field-head"><span>Largo</span><output id="ch-outer-length-out"></output></span>
+                      <input id="ch-outer-length" type="range" min="0" max="10" step="1" value="2" />
+                    </label>
+                    <label class="ch-field">
+                      <span class="ch-field-head"><span>Vertical</span><output id="ch-outer-vertical-out"></output></span>
+                      <input id="ch-outer-vertical" type="range" min="0" max="10" step="1" value="2" />
+                    </label>
+                    <label class="ch-field">
+                      <span class="ch-field-head"><span>Grosor</span><output id="ch-outer-thickness-out"></output></span>
+                      <input id="ch-outer-thickness" type="range" min="0" max="10" step="1" value="2" />
+                    </label>
+                    <label class="ch-field">
+                      <span class="ch-field-head"><span>Separación</span><output id="ch-outer-offset-out"></output></span>
+                      <input id="ch-outer-offset" type="range" min="0" max="40" step="1" value="10" />
+                    </label>
+                    <label class="ch-field">
+                      <span class="ch-field-head"><span>Mult. movimiento</span><output id="ch-outer-move-mult-out"></output></span>
+                      <input id="ch-outer-move-mult" type="range" min="0" max="3" step="0.01" value="1" />
+                    </label>
+                    <label class="ch-field">
+                      <span class="ch-field-head"><span>Mult. disparo</span><output id="ch-outer-fire-mult-out"></output></span>
+                      <input id="ch-outer-fire-mult" type="range" min="0" max="3" step="0.01" value="1" />
+                    </label>
+                  </div>
+                  <div class="ch-toggles">
+                    <label class="ch-toggle"><input id="ch-outer-move" type="checkbox" /> Error de movimiento</label>
+                    <label class="ch-toggle"><input id="ch-outer-fire" type="checkbox" /> Error de disparo</label>
+                  </div>
+                </details>
+              </div>
+            </section>
+          </div>
+
+          <footer class="menu-footer">
+            <button id="play-btn" class="btn-primary" type="button">Iniciar entrenamiento</button>
+            <button id="reset-btn" class="btn-secondary" type="button">Reiniciar</button>
+          </footer>
+        </aside>
+
+        <div class="arena-stage-hint" aria-hidden="true">
+          <span id="stage-action-hint">Click en la arena para comenzar</span>
+          <span class="stage-sep">·</span>
+          <span><kbd>R</kbd> reiniciar</span>
+          <span class="stage-sep">·</span>
+          <span><kbd>ESC</kbd> pausa</span>
+        </div>
+      </main>
+
+      <!-- Post-Session Summary Modal -->
+      <div id="summary-modal" class="overlay hidden">
+        <div class="panel summary-panel">
+          <span class="tag">RONDA COMPLETADA</span>
+          <div class="summary-title-row">
+            <h2 id="summary-title">Resultados</h2>
+            <span id="sum-record" class="record-badge hidden">NUEVO RÉCORD</span>
+          </div>
+          <div class="stats-grid">
+            <div class="stat-box">
+              <span>Puntos</span>
+              <strong id="sum-score">0</strong>
+              <span
+                class="stat-delta muted"
+                id="sum-score-delta"
+                title="Puntos vs. sesión anterior"
+                >—</span
+              >
+            </div>
+            <div class="stat-box">
+              <span>Precisión</span>
+              <strong id="sum-acc">0%</strong>
+              <span
+                class="stat-delta muted"
+                id="sum-acc-delta"
+                title="Precisión vs. sesión anterior"
+                >—</span
+              >
+            </div>
+            <div class="stat-box">
+              <span>Aciertos / Tiros</span>
+              <strong id="sum-hits">0 / 0</strong>
+              <span
+                class="stat-delta muted"
+                id="sum-hits-delta"
+                title="Aciertos vs. sesión anterior"
+                >—</span
+              >
+            </div>
+            <div class="stat-box">
+              <span id="sum-extra-label">Reacción prom.</span>
+              <strong id="sum-extra">--</strong>
+              <span
+                class="stat-delta muted"
+                id="sum-extra-delta"
+                title="vs. sesión anterior"
+                >—</span
+              >
+            </div>
+          </div>
+          <p class="summary-compare-note">
+            Deltas comparados con tu última sesión de este modo.
+          </p>
+          <div class="actions">
+            <button id="sum-retry" class="btn-primary">Reintentar</button>
+            <button id="sum-menu" class="btn-secondary">Cambiar Ejercicio</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

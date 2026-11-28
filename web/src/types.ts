@@ -1,0 +1,32 @@
+/** HUD numbers returned by the WASM engine every tick. */
+export interface HudSnapshot {
+  mode: string;
+  active: boolean;
+  finished: boolean;
+  time_remaining: number;
+  score: number;
+  hits: number;
+  shots: number;
+  misses: number;
+  streak: number;
+  best_streak: number;
+  accuracy_pct: number;
+  avg_reaction_ms: number;
+  tracking_pct: number;
+  speed_ratio: number;
+  counter_strafe_accurate: boolean;
+  counter_strafe_pct: number;
+  counter_strafe_enabled: boolean;
+}
+
+export interface TickResult {
+  hud: HudSnapshot;
+  events: {
+    shot_fired: boolean;
+    hit: boolean;
+    miss: boolean;
+    move_penalty: boolean;
+    tracking_tick: boolean;
+    session_finished: boolean;
+  };
+}
