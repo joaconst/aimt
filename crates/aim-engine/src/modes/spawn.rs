@@ -290,17 +290,30 @@ impl ExerciseState {
     }
 
     pub(super) fn spawn_peek_target(&mut self) {
-        self.peek_side_right = !self.peek_side_right;
+        // Mostly alternate sides to force wide peeks, but allow the occasional
+        // same-side spawn so the angle cannot be predicted. Never three in a row.
+        let force_flip = self.peek_same_side_count >= 1;
+        let flip = force_flip || self.rng.range(0.0, 1.0) < 0.65;
+        if flip {
+            self.peek_side_right = !self.peek_side_right;
+            self.peek_same_side_count = 0;
+        } else {
+            self.peek_same_side_count = self.peek_same_side_count.saturating_add(1);
+        }
+
         let sign = if self.peek_side_right { 1.0 } else { -1.0 };
-        let x = sign * self.rng.range(2.2, 4.1);
-        let y = PLAYER_EYE_HEIGHT + self.rng.range(-0.12, 0.15);
-        let z = self.rng.range(-14.5, -11.5);
+        let z = self.rng.range(-15.5, -10.5);
+        // Cap x so the target center stays hidden behind the cover wall from
+        // the arena center: the player must actually peek to expose it.
+        let max_x = (4.3_f32).min(0.85 * 1.35 * -z / 4.2);
+        let x = sign * self.rng.range(2.0, max_x.max(2.0));
+        let y = PLAYER_EYE_HEIGHT + self.rng.range(-0.3, 0.3);
         self.targets.push(Target {
             pos: Vec3::new(x, y, z),
             vel: Vec3::ZERO,
             radius: 0.28,
             age: 0.0,
-            ttl: None,
+            ttl: Some(self.rng.range(PEEK_WINDOW_MIN, PEEK_WINDOW_MAX)),
             grid_slot: None,
             visible_since: None,
             is_highlighted: false,

@@ -56,6 +56,15 @@ impl ExerciseState {
                     let remaining = ((ttl - removed.age) / ttl).clamp(0.0, 1.0);
                     (50.0 + 150.0 * remaining).round() as i32
                 }
+                ExerciseMode::Peeking => {
+                    let ttl = removed.ttl.unwrap_or(PEEK_WINDOW_MAX);
+                    let visible_for = removed
+                        .visible_since
+                        .map(|v| (self.clock - v).max(0.0))
+                        .unwrap_or(0.0);
+                    let remaining = ((ttl - visible_for) / ttl).clamp(0.0, 1.0);
+                    (100.0 + 100.0 * remaining).round() as i32
+                }
                 _ => 100,
             };
             self.score += base_points + (self.streak.min(10) as i32 * 10);
@@ -93,7 +102,10 @@ impl ExerciseState {
                     self.reflex_cooldown = self.rng.range(REFLEX_COOLDOWN_MIN, REFLEX_COOLDOWN_MAX)
                 }
                 ExerciseMode::AdStrafe => self.spawn_ad_target(),
-                ExerciseMode::Peeking => self.spawn_peek_target(),
+                ExerciseMode::Peeking => {
+                    self.peek_cooldown = 0.0;
+                    self.spawn_peek_target();
+                }
                 ExerciseMode::Tracking => {}
             }
         } else {

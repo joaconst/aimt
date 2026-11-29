@@ -81,13 +81,36 @@ impl ExerciseState {
                 }
             }
             ExerciseMode::Peeking => {
-                for t in &mut self.targets {
+                let clock = self.clock;
+                let walls = &self.walls;
+                let mut expired = false;
+                self.targets.retain_mut(|t| {
                     t.age += dt;
-                    let visible = has_line_of_sight(eye, t.pos, &self.walls);
+                    let visible = has_line_of_sight(eye, t.pos, walls);
                     if visible && t.visible_since.is_none() {
-                        t.visible_since = Some(self.clock);
+                        t.visible_since = Some(clock);
                     } else if !visible {
                         t.visible_since = None;
+                    }
+                    // The exposure window only runs while the target is in
+                    // line of sight: pre-aiming behind cover is free, but once
+                    // the angle is cleared the player must shoot fast.
+                    if let (Some(vis), Some(ttl)) = (t.visible_since, t.ttl) {
+                        if clock - vis >= ttl {
+                            expired = true;
+                            return false;
+                        }
+                    }
+                    true
+                });
+                if expired {
+                    self.streak = 0;
+                    self.peek_cooldown = self.rng.range(PEEK_RESPAWN_MIN, PEEK_RESPAWN_MAX);
+                }
+                if self.targets.is_empty() {
+                    self.peek_cooldown -= dt;
+                    if self.peek_cooldown <= 0.0 {
+                        self.spawn_peek_target();
                     }
                 }
             }

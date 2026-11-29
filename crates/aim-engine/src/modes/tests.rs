@@ -1,5 +1,6 @@
 use super::*;
 use crate::physics::KEY_D;
+use crate::raycast::has_line_of_sight;
 
 fn test_physics() -> PlayerPhysics {
     PlayerPhysics::new(
@@ -236,6 +237,102 @@ fn peeking_hit_after_clearing_cover_records_reaction() {
     assert!(events.hit);
     let hud = state.snapshot(&physics);
     assert!(hud.avg_reaction_ms > 0.0);
+}
+
+#[test]
+fn peeking_target_expires_after_its_exposure_window_and_respawns() {
+    let mut state = ExerciseState::new(19);
+    state.setup_mode(ExerciseMode::Peeking, true);
+    state.start_session();
+    state.targets.clear();
+    state.targets.push(Target {
+        pos: Vec3::new(-4.0, PLAYER_EYE_HEIGHT, -12.0),
+        vel: Vec3::ZERO,
+        radius: 0.4,
+        age: 0.0,
+        ttl: Some(0.1),
+        grid_slot: None,
+        visible_since: None,
+        is_highlighted: false,
+    });
+
+    let physics = test_physics();
+    let eye = Vec3::new(6.0, PLAYER_EYE_HEIGHT, 0.0); // exposed
+
+    // The first tick starts the exposure window.
+    state.step(0.06, eye, Vec3::NEG_Z, &physics, false, false);
+    assert_eq!(state.targets.len(), 1);
+    // Still inside the window.
+    state.step(0.06, eye, Vec3::NEG_Z, &physics, false, false);
+    assert_eq!(state.targets.len(), 1);
+    // The third tick exceeds it: the target hides and a cooldown starts.
+    state.step(0.06, eye, Vec3::NEG_Z, &physics, false, false);
+    assert!(state.targets.is_empty());
+    assert_eq!(state.streak, 0);
+    assert!(state.peek_cooldown > 0.0);
+
+    // After the cooldown a fresh target appears.
+    for _ in 0..60 {
+        state.step(0.016, eye, Vec3::NEG_Z, &physics, false, false);
+    }
+    assert_eq!(state.targets.len(), 1);
+}
+
+#[test]
+fn peeking_spawns_stay_hidden_from_center_and_never_repeat_three_sides() {
+    let mut state = ExerciseState::new(29);
+    state.setup_mode(ExerciseMode::Peeking, true);
+    state.start_session();
+    state.targets.clear();
+
+    let center_eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+    let mut sides = Vec::new();
+    for _ in 0..40 {
+        state.spawn_peek_target();
+        let target = state.targets.last().expect("spawn must add a target");
+        assert!(
+            !has_line_of_sight(center_eye, target.pos, &state.walls),
+            "target spawned visible from the arena center"
+        );
+        sides.push(target.pos.x > 0.0);
+    }
+
+    assert!(sides.iter().any(|right| *right));
+    assert!(sides.iter().any(|right| !*right));
+    assert!(sides.windows(3).all(|w| !(w[0] == w[1] && w[1] == w[2])));
+}
+
+fn peeking_score_for_visible_time(visible_for: f32) -> i32 {
+    let mut state = ExerciseState::new(31);
+    state.setup_mode(ExerciseMode::Peeking, true);
+    state.start_session();
+    state.targets.clear();
+    state.clock = 1.0;
+    state.targets.push(Target {
+        pos: Vec3::new(-4.0, PLAYER_EYE_HEIGHT, -12.0),
+        vel: Vec3::ZERO,
+        radius: 0.4,
+        age: 0.0,
+        ttl: Some(1.6),
+        grid_slot: None,
+        visible_since: Some(1.0 - visible_for),
+        is_highlighted: false,
+    });
+
+    let physics = test_physics();
+    let eye = Vec3::new(6.0, PLAYER_EYE_HEIGHT, 0.0);
+    let aim = (state.targets[0].pos - eye).normalize();
+    let events = state.step(0.016, eye, aim, &physics, true, true);
+    assert!(events.hit);
+    state.score
+}
+
+#[test]
+fn peeking_pays_more_for_a_faster_peek() {
+    assert!(
+        peeking_score_for_visible_time(0.2) > peeking_score_for_visible_time(1.4),
+        "a fast peek must pay more than a slow one"
+    );
 }
 
 #[test]

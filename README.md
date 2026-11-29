@@ -63,7 +63,7 @@ cargo test
 cargo check --target wasm32-unknown-unknown
 ```
 
-Los tests cubren la cámara 1:1 (360°, clamp de pitch, FOV vertical), raycast rayo-esfera/rayo-AABB, oclusión de cobertura, física de counter-strafe, scoring de los modos, spawns aleatorios con separación mínima en Reflejos, altura de cabeza y no-repetición del Headhunter, layout, tamaño aparente y despeje del piso del 3×3, cap y respawn de Variety sin solapamiento en pantalla, crecimiento/cap/puntos de Grow, ausencia de marcador visual en impactos, TTL de reflejos y la independencia del score de tracking respecto del refresh rate.
+Los tests cubren la cámara 1:1 (360°, clamp de pitch, FOV vertical), raycast rayo-esfera/rayo-AABB, oclusión de cobertura, física de counter-strafe, scoring de los modos, spawns aleatorios con separación mínima en Reflejos, altura de cabeza y no-repetición del Headhunter, layout, tamaño aparente y despeje del piso del 3×3, cap y respawn de Variety sin solapamiento en pantalla, crecimiento/cap/puntos de Grow, ausencia de marcador visual en impactos, TTL de reflejos, ventana de exposición y anti-repetición de lados en Peeking y la independencia del score de tracking respecto del refresh rate.
 
 ## Controles
 
@@ -73,7 +73,7 @@ Los tests cubren la cámara 1:1 (360°, clamp de pitch, FOV vertical), raycast r
 | Apuntar | Mouse |
 | Disparar / trackear | Click izquierdo |
 | Moverse lateralmente | `A` / `D` |
-| Avanzar / retroceder (solo Picking) | `W` / `S` |
+| Avanzar / retroceder (solo Peeking) | `W` / `S` |
 | Reiniciar ronda | `R` |
 | Liberar mouse / menú | `Esc` |
 
@@ -90,7 +90,7 @@ Los tests cubren la cámara 1:1 (360°, clamp de pitch, FOV vertical), raycast r
 | **Tracking** | Objetivo móvil con cambios de dirección; mantener el clic sobre él | % de tiempo en objetivo, puntos |
 | **Reflejos** | Un objetivo a la vez en posición aleatoria; TTL 0.75 s y bonus por reacción rápida | Reacción promedio (ms), precisión |
 | **A-D // Strafe** | Disparar en movimiento frenando con counter-strafe | % de tiros en deadzone, precisión |
-| **Peeking // Peek** | Limpiar ángulos detrás de cobertura central | Peek-to-hit (ms), precisión |
+| **Peeking // Peek** | Objetivo oculto detrás de cobertura central, en lado/profundidad/altura aleatorios; al limpiar el ángulo tenés una ventana de 1.4–1.8 s para impactarlo. Si expira se oculta y reaparece (sin penalizar precisión) | Peek-to-hit (ms), bonus por reacción, precisión |
 
 ## Sensibilidad
 

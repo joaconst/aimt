@@ -45,6 +45,13 @@ const REFLEX_MIN_SEPARATION_DEG: f32 = 7.0;
 /// Keep spawns at least this far from the screen center: no free crosshair hits.
 const REFLEX_MIN_CENTER_DEG: f32 = 3.0;
 
+/// Peeking: the target only stays exposed for a short window after it enters
+/// line of sight, so the player cannot pre-aim forever.
+const PEEK_WINDOW_MIN: f32 = 1.4;
+const PEEK_WINDOW_MAX: f32 = 1.8;
+const PEEK_RESPAWN_MIN: f32 = 0.35;
+const PEEK_RESPAWN_MAX: f32 = 0.7;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExerciseMode {
@@ -230,6 +237,8 @@ pub struct ExerciseState {
     tracking_audio_acc: f32,
     tracking_score_acc: f32,
     peek_side_right: bool,
+    peek_same_side_count: u8,
+    peek_cooldown: f32,
     headhunter_slot: Option<usize>,
     grow_spawn_timer: f32,
 }
@@ -266,6 +275,8 @@ impl ExerciseState {
             tracking_audio_acc: 0.0,
             tracking_score_acc: 0.0,
             peek_side_right: true,
+            peek_same_side_count: 0,
+            peek_cooldown: 0.0,
             headhunter_slot: None,
             grow_spawn_timer: 0.0,
         };
@@ -305,6 +316,8 @@ impl ExerciseState {
         self.tracking_audio_acc = 0.0;
         self.tracking_score_acc = 0.0;
         self.peek_side_right = true;
+        self.peek_same_side_count = 0;
+        self.peek_cooldown = 0.0;
         self.headhunter_slot = None;
         self.grow_spawn_timer = 0.0;
 
