@@ -8,6 +8,7 @@ import { setupCrosshairEditor } from "./crosshair-panel";
 import { byId } from "./dom";
 import { createHudController } from "./hud";
 import { createMenuSync, setupMenuTabs } from "./menu";
+import { createProgressPanel } from "./progress";
 import { loadCrosshair, loadSensitivity, saveSensitivity } from "./storage";
 import { renderSummary } from "./summary";
 import type { TickResult } from "./types";
@@ -26,6 +27,9 @@ async function bootstrap(): Promise<void> {
   const summaryModal = document.getElementById("summary-modal")!;
   const hudEl = document.getElementById("hud")!;
   const strafeHudEl = document.getElementById("strafe-hud")!;
+  const peekHudEl = document.getElementById("peek-hud")!;
+  const peekReturnEl = document.getElementById("peek-return")!;
+  const damageFlashEl = document.getElementById("damage-flash")!;
   const lockHintEl = document.getElementById("lock-hint")!;
 
   setupMenuTabs();
@@ -65,6 +69,25 @@ async function bootstrap(): Promise<void> {
   let currentMode = "aim_grid";
   let firingPulse = 0;
 
+  const progressToggle = byId<HTMLButtonElement>("progress-toggle");
+  const modeProgressEl = byId<HTMLElement>("mode-progress");
+  const modeProgress = createProgressPanel(modeProgressEl, { height: 146 });
+  let progressOpen = false;
+
+  function refreshModeProgress(): void {
+    if (progressOpen) modeProgress.render(currentMode);
+  }
+
+  function setProgressOpen(open: boolean): void {
+    progressOpen = open;
+    modeProgressEl.classList.toggle("hidden", !open);
+    progressToggle.textContent = open ? "Ocultar progreso" : "Ver progreso";
+    progressToggle.setAttribute("aria-expanded", String(open));
+    if (open) modeProgress.render(currentMode);
+  }
+
+  progressToggle.addEventListener("click", () => setProgressOpen(!progressOpen));
+
   const input = new RawInputController(
     canvas,
     (locked) => {
@@ -77,6 +100,9 @@ async function bootstrap(): Promise<void> {
       } else {
         hudEl.classList.add("hidden");
         strafeHudEl.classList.add("hidden");
+        peekHudEl.classList.add("hidden");
+        peekReturnEl.classList.add("hidden");
+        damageFlashEl.classList.remove("active");
         lockHintEl.classList.add("hidden");
         if (summaryModal.classList.contains("hidden")) {
           menuOverlay.classList.remove("hidden");
@@ -107,6 +133,7 @@ async function bootstrap(): Promise<void> {
       engine.set_mode(currentMode, true);
       engine.render_idle();
       syncMenuState();
+      refreshModeProgress();
     });
   }
 
@@ -134,6 +161,7 @@ async function bootstrap(): Promise<void> {
     engine.reset_session();
     engine.render_idle();
     syncMenuState();
+    refreshModeProgress();
   });
 
   engine.set_mode(currentMode, true);
@@ -164,6 +192,13 @@ async function bootstrap(): Promise<void> {
       if (res.events.miss) sound.playMiss();
       if (res.events.move_penalty) sound.playMovePenalty();
       if (res.events.tracking_tick) sound.playTrackingTick();
+      if (res.events.peek_armed) sound.playEnemyPeek(res.events.peek_side);
+      if (res.events.peek_escape) sound.playMiss();
+      if (res.events.enemy_fired) {
+        sound.playDamage();
+        damageFlashEl.classList.add("active");
+        window.setTimeout(() => damageFlashEl.classList.remove("active"), 180);
+      }
 
       firingPulse = Math.max(0, firingPulse - dt * 3.5);
       hud.update(res.hud, firingPulse, input.isLocked);

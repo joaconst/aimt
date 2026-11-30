@@ -1,0 +1,185 @@
+/* =========================================================
+   Progress Chart (round summary + optional menu preview)
+   ========================================================= */
+.progress-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--menu-surface);
+  border: 1px solid var(--menu-border);
+  border-radius: var(--menu-radius);
+  padding: 12px 14px 8px;
+}
+
+.progress-panel--summary {
+  margin-top: 16px;
+  background: rgba(255, 255, 255, 0.03);
+  border-color: var(--border);
+}
+
+.progress-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.progress-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.progress-title {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--menu-ink);
+}
+
+.progress-meta {
+  font-size: 11px;
+  color: var(--menu-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.progress-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  background: rgba(0, 0, 0, 0.22);
+  border-radius: 3px;
+}
+
+.progress-tab {
+  border: none;
+  background: transparent;
+  color: var(--menu-muted);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 5px 8px;
+  border-radius: 2px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.12s ease, background-color 0.12s ease;
+}
+
+.progress-tab:hover {
+  color: var(--menu-ink);
+}
+
+.progress-tab.active {
+  color: var(--menu-ink);
+  background: var(--menu-surface-active);
+  box-shadow: inset 0 0 0 1px var(--menu-border-strong);
+}
+
+.progress-chart {
+  position: relative;
+  width: 100%;
+  min-height: 60px;
+}
+
+.progress-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  touch-action: none;
+}
+
+.progress-grid {
+  stroke: rgba(255, 255, 255, 0.06);
+  stroke-width: 1;
+}
+
+.progress-axis {
+  fill: var(--menu-muted);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.progress-line {
+  fill: none;
+  stroke: var(--menu-ok);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.progress-dot {
+  fill: var(--menu-ok);
+  opacity: 0.7;
+}
+
+.progress-dot--last {
+  opacity: 1;
+}
+
+.progress-halo {
+  fill: var(--menu-ok);
+  opacity: 0.16;
+}
+
+.progress-guide {
+  stroke: rgba(255, 255, 255, 0.24);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.progress-focus {
+  fill: #ffffff;
+  stroke: var(--menu-ok);
+  stroke-width: 2;
+}
+
+.progress-tip {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 8px;
+  background: #0b0e14;
+  border: 1px solid var(--menu-border-strong);
+  border-radius: 3px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  transform: translate(-50%, calc(-100% - 10px));
+  white-space: nowrap;
+}
+
+.progress-tip[hidden] {
+  display: none;
+}
+
+.progress-tip strong {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--menu-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.progress-tip span {
+  font-size: 10px;
+  color: var(--menu-muted);
+}
+
+.progress-empty {
+  margin: 0;
+  padding: 24px 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--menu-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-tab {
+    transition: none;
+  }
+}

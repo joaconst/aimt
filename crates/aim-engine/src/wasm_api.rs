@@ -70,6 +70,15 @@ impl AimEngine {
     pub fn set_mode(&mut self, mode_id: &str, counter_strafe_enabled: bool) {
         let mode = ExerciseMode::from_str_id(mode_id);
         self.state.setup_mode(mode, counter_strafe_enabled);
+        if mode == ExerciseMode::Peeking {
+            // Peeking is a tight lane drill: no wandering off to pre-aim from
+            // an easy angle, and only a small depth adjustment with W/S.
+            self.physics.bounds_min = Vec3::new(-5.0, 0.0, -1.0);
+            self.physics.bounds_max = Vec3::new(5.0, 5.0, 1.0);
+        } else {
+            self.physics.bounds_min = Vec3::new(-9.0, 0.0, -3.5);
+            self.physics.bounds_max = Vec3::new(9.0, 5.0, 3.5);
+        }
         let spawn = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
         self.physics.reset(spawn);
         self.camera.position = spawn;

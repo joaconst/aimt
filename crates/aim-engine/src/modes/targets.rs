@@ -72,45 +72,129 @@ impl ExerciseState {
                     t.radius = (GROW_MIN_RADIUS + t.age * GROW_RATE).min(GROW_MAX_RADIUS);
                     t.radius < GROW_MAX_RADIUS - 1e-4
                 });
+
                 self.grow_spawn_timer -= dt;
-                if self.grow_spawn_timer <= 0.0 {
+                let timer_due = self.grow_spawn_timer <= 0.0;
+                if timer_due {
                     self.grow_spawn_timer = GROW_SPAWN_INTERVAL;
-                    if self.targets.len() < GROW_MAX_ALIVE {
-                        self.spawn_grow_target();
+                }
+
+                // The timed trickle alone (~9 alive at steady state) cannot
+                // keep up with a player clearing targets faster than one every
+                // 0.30 s, which used to leave the arena with a single target.
+                // Top the population back up in small batches whenever it
+                // falls below the floor.
+                let deficit = GROW_MIN_ALIVE.saturating_sub(self.targets.len());
+                let mut to_spawn = if timer_due { 1 } else { 0 };
+                to_spawn += deficit.min(GROW_CATCHUP_BATCH);
+                for _ in 0..to_spawn {
+                    if self.targets.len() >= GROW_MAX_ALIVE {
+                        break;
                     }
+                    self.spawn_grow_target();
                 }
             }
             ExerciseMode::Peeking => {
                 let clock = self.clock;
                 let walls = &self.walls;
-                let mut expired = false;
+                let mut duel_active = self.peek_duel_active;
+                let mut duel_remaining = self.peek_duel_remaining;
+                let window = self.peek_window;
+                let home_x = self.peek_target_home_x;
+                let mut entered = false;
+                let mut fired = false;
+                let mut escaped = false;
+
                 self.targets.retain_mut(|t| {
                     t.age += dt;
+
+                    // Small inward/outward strafe that stays inside the hidden
+                    // lane, so the target never exposes itself while the
+                    // player is resetting behind cover.
+                    if t.vel.x != 0.0 && home_x.abs() > 0.01 {
+                        t.pos.x += t.vel.x * dt;
+                        let lo = home_x.signum() * PEEK_TARGET_X_MIN;
+                        let min_x = lo.min(home_x);
+                        let max_x = lo.max(home_x);
+                        if t.pos.x < min_x {
+                            t.pos.x = min_x;
+                            t.vel.x = t.vel.x.abs();
+                        } else if t.pos.x > max_x {
+                            t.pos.x = max_x;
+                            t.vel.x = -t.vel.x.abs();
+                        }
+                    }
+
                     let visible = has_line_of_sight(eye, t.pos, walls);
-                    if visible && t.visible_since.is_none() {
-                        t.visible_since = Some(clock);
-                    } else if !visible {
+                    if visible {
+                        if t.visible_since.is_none() {
+                            t.visible_since = Some(clock);
+                            // First contact opens the duel budget. Re-peeking
+                            // after a shoulder peek resumes the same budget.
+                            if !duel_active {
+                                duel_active = true;
+                                duel_remaining = window;
+                                entered = true;
+                            }
+                        }
+                        if duel_active {
+                            duel_remaining -= dt;
+                            if duel_remaining <= 0.0 {
+                                fired = true;
+                                return false;
+                            }
+                        }
+                    } else {
                         t.visible_since = None;
                     }
-                    // The exposure window only runs while the target is in
-                    // line of sight: pre-aiming behind cover is free, but once
-                    // the angle is cleared the player must shoot fast.
-                    if let (Some(vis), Some(ttl)) = (t.visible_since, t.ttl) {
-                        if clock - vis >= ttl {
-                            expired = true;
-                            return false;
-                        }
+
+                    if t.age >= PEEK_TARGET_LIFETIME {
+                        escaped = true;
+                        return false;
                     }
                     true
                 });
-                if expired {
-                    self.streak = 0;
-                    self.peek_cooldown = self.rng.range(PEEK_RESPAWN_MIN, PEEK_RESPAWN_MAX);
+
+                self.peek_duel_active = duel_active;
+                self.peek_duel_remaining = duel_remaining.max(0.0);
+
+                if entered {
+                    self.peek_peeks += 1;
+                    self.started = true;
                 }
-                if self.targets.is_empty() {
-                    self.peek_cooldown -= dt;
-                    if self.peek_cooldown <= 0.0 {
-                        self.spawn_peek_target();
+
+                if fired {
+                    self.peek_failures += 1;
+                    self.peek_lives = self.peek_lives.saturating_sub(1);
+                    self.score = (self.score - 50).max(0);
+                    self.streak = 0;
+                    self.peek_duel_active = false;
+                    self.peek_cooldown = self.rng.range(PEEK_RESPAWN_MIN, PEEK_RESPAWN_MAX);
+                    events.enemy_fired = true;
+                    if self.peek_lives == 0 {
+                        self.active = false;
+                        self.finished = true;
+                        events.session_finished = true;
+                    }
+                } else if escaped {
+                    self.peek_failures += 1;
+                    self.score = (self.score - 25).max(0);
+                    self.streak = 0;
+                    self.peek_duel_active = false;
+                    self.peek_cooldown = self.rng.range(PEEK_RESPAWN_MIN, PEEK_RESPAWN_MAX);
+                    events.peek_escape = true;
+                }
+
+                if self.targets.is_empty() && !self.finished {
+                    // Reset-gated spawn: no new enemy until the player is
+                    // actually behind cover again.
+                    if eye.x.abs() <= PEEK_HIDE_X {
+                        self.peek_cooldown -= dt;
+                        if self.peek_cooldown <= 0.0 {
+                            self.spawn_peek_target();
+                            events.peek_armed = true;
+                            events.peek_side = if self.peek_side_right { 1.0 } else { -1.0 };
+                        }
                     }
                 }
             }

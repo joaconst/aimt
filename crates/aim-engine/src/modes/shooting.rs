@@ -57,13 +57,19 @@ impl ExerciseState {
                     (50.0 + 150.0 * remaining).round() as i32
                 }
                 ExerciseMode::Peeking => {
-                    let ttl = removed.ttl.unwrap_or(PEEK_WINDOW_MAX);
-                    let visible_for = removed
-                        .visible_since
-                        .map(|v| (self.clock - v).max(0.0))
-                        .unwrap_or(0.0);
-                    let remaining = ((ttl - visible_for) / ttl).clamp(0.0, 1.0);
-                    (100.0 + 100.0 * remaining).round() as i32
+                    let window = self.peek_window.max(0.01);
+                    let remaining = (self.peek_duel_remaining / window).clamp(0.0, 1.0);
+                    let mut points = 100 + (120.0 * remaining).round() as i32;
+                    // Tight peeks pay more than wide swings that expose the
+                    // whole body for longer.
+                    if eye.x.abs() <= PEEK_TIGHT_X {
+                        points += 40;
+                    }
+                    // Stopping before the shot is part of the drill.
+                    if accurate {
+                        points += 25;
+                    }
+                    points
                 }
                 _ => 100,
             };
@@ -74,6 +80,13 @@ impl ExerciseState {
                 let reaction_ms = ((self.clock - vis_time) * 1000.0).max(0.0);
                 self.reaction_sum_ms += reaction_ms;
                 self.reaction_count += 1;
+            }
+
+            if self.mode == ExerciseMode::Peeking {
+                self.peek_wins += 1;
+                self.peek_duel_active = false;
+                self.peek_duel_remaining = 0.0;
+                self.peek_cooldown = self.rng.range(PEEK_RESPAWN_MIN, PEEK_RESPAWN_MAX);
             }
 
             match self.mode {
@@ -102,10 +115,7 @@ impl ExerciseState {
                     self.reflex_cooldown = self.rng.range(REFLEX_COOLDOWN_MIN, REFLEX_COOLDOWN_MAX)
                 }
                 ExerciseMode::AdStrafe => self.spawn_ad_target(),
-                ExerciseMode::Peeking => {
-                    self.peek_cooldown = 0.0;
-                    self.spawn_peek_target();
-                }
+                ExerciseMode::Peeking => {}
                 ExerciseMode::Tracking => {}
             }
         } else {

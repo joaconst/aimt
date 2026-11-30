@@ -293,7 +293,7 @@ impl ExerciseState {
         // Mostly alternate sides to force wide peeks, but allow the occasional
         // same-side spawn so the angle cannot be predicted. Never three in a row.
         let force_flip = self.peek_same_side_count >= 1;
-        let flip = force_flip || self.rng.range(0.0, 1.0) < 0.65;
+        let flip = force_flip || self.rng.range(0.0, 1.0) < 0.6;
         if flip {
             self.peek_side_right = !self.peek_side_right;
             self.peek_same_side_count = 0;
@@ -302,18 +302,58 @@ impl ExerciseState {
         }
 
         let sign = if self.peek_side_right { 1.0 } else { -1.0 };
-        let z = self.rng.range(-15.5, -10.5);
-        // Cap x so the target center stays hidden behind the cover wall from
-        // the arena center: the player must actually peek to expose it.
-        let max_x = (4.3_f32).min(0.85 * 1.35 * -z / 4.2);
-        let x = sign * self.rng.range(2.0, max_x.max(2.0));
-        let y = PLAYER_EYE_HEIGHT + self.rng.range(-0.3, 0.3);
+        // Safe fallback: the farthest lane is hidden from the whole reset box.
+        let mut chosen = Vec3::new(sign * PEEK_TARGET_X_MIN, PLAYER_EYE_HEIGHT, PEEK_MIN_Z);
+        // Rejection sample a lane that stays hidden even at the back edge of
+        // the player's movement box. A target hidden from the center but
+        // visible from the hide threshold would hand out a free pre-aim.
+        for _ in 0..48 {
+            let z = self.rng.range(PEEK_MIN_Z, PEEK_MAX_Z);
+            let x = sign * self.rng.range(PEEK_TARGET_X_MIN, PEEK_TARGET_X_MAX);
+            let y = if self.rng.next_f32() < 0.2 {
+                self.rng.range(1.05, 1.25)
+            } else {
+                self.rng.range(1.45, 1.85)
+            };
+            let pos = Vec3::new(x, y, z);
+            let hidden = [-PEEK_HIDE_X, PEEK_HIDE_X].iter().all(|hx| {
+                let hide_eye = Vec3::new(*hx, PLAYER_EYE_HEIGHT, 1.0);
+                !has_line_of_sight(hide_eye, pos, &self.walls)
+            });
+            if hidden {
+                chosen = pos;
+                break;
+            }
+        }
+
+        // 40% of enemies strafe slightly inward and back, so the crosshair has
+        // to micro-adjust instead of sitting on a fixed pixel.
+        let drift = if self.rng.next_f32() < 0.4 {
+            Vec3::new(
+                -sign * self.rng.range(PEEK_DRIFT_MIN, PEEK_DRIFT_MAX),
+                0.0,
+                0.0,
+            )
+        } else {
+            Vec3::ZERO
+        };
+
+        self.peek_target_home_x = chosen.x;
+        self.peek_window = (PEEK_WINDOW_BASE - self.peek_wins as f32 * PEEK_WINDOW_STEP)
+            .max(PEEK_WINDOW_MIN)
+            + self.rng.range(-PEEK_WINDOW_JITTER, PEEK_WINDOW_JITTER);
+        self.peek_window = self.peek_window.max(PEEK_WINDOW_MIN);
+        self.peek_duel_remaining = 0.0;
+        self.peek_duel_active = false;
+
         self.targets.push(Target {
-            pos: Vec3::new(x, y, z),
-            vel: Vec3::ZERO,
-            radius: 0.28,
+            pos: chosen,
+            vel: drift,
+            radius: self
+                .rng
+                .range(PEEK_TARGET_RADIUS_MIN, PEEK_TARGET_RADIUS_MAX),
             age: 0.0,
-            ttl: Some(self.rng.range(PEEK_WINDOW_MIN, PEEK_WINDOW_MAX)),
+            ttl: Some(PEEK_TARGET_LIFETIME),
             grid_slot: None,
             visible_since: None,
             is_highlighted: false,

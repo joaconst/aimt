@@ -1,6 +1,9 @@
 import { refreshBestBadges } from "./badges";
 import { byId } from "./dom";
+import { recordHudSession } from "./history";
 import { MODE_LABELS } from "./labels";
+import { createProgressPanel, type ProgressPanel } from "./progress";
+import { extraStat, extraValue, hitsFormat, hitsValue } from "./session-stats";
 import { loadBests, loadLastSessions, saveBest, saveLastSession } from "./storage";
 import type { HudSnapshot } from "./types";
 
@@ -46,6 +49,8 @@ function setDelta(
   }
 }
 
+let summaryProgress: ProgressPanel | null = null;
+
 /** Fills the post-round modal, records the score and stores the session baseline. */
 export function renderSummary(hud: HudSnapshot): void {
   const menuOverlay = byId<HTMLElement>("menu-overlay");
@@ -61,6 +66,7 @@ export function renderSummary(hud: HudSnapshot): void {
   const sumAccDelta = byId<HTMLElement>("sum-acc-delta");
   const sumHitsDelta = byId<HTMLElement>("sum-hits-delta");
   const sumExtraDelta = byId<HTMLElement>("sum-extra-delta");
+  const sumPeekLine = byId<HTMLElement>("sum-peek-line");
 
   // Record must be read before saving the new score.
   const bests = loadBests();
@@ -78,35 +84,20 @@ export function renderSummary(hud: HudSnapshot): void {
   sumHits.textContent =
     hud.mode === "tracking" ? `${hud.tracking_pct.toFixed(1)}%` : `${hud.hits} / ${hud.shots}`;
 
-  let extraCurrent: number | null = null;
-  let extraFormat: (value: number) => string = (value) => String(Math.round(value));
-  let extraInvert = false;
-
-  if (hud.mode === "reflex" || hud.mode === "peeking") {
-    sumExtraLabel.textContent =
-      hud.mode === "peeking" ? "Peek-to-Hit prom." : "Reacción promedio";
-    sumExtra.textContent =
-      hud.avg_reaction_ms > 0 ? `${Math.round(hud.avg_reaction_ms)} ms` : "--";
-    extraCurrent = hud.avg_reaction_ms > 0 ? hud.avg_reaction_ms : null;
-    extraFormat = (value) => `${Math.round(value)} ms`;
-    extraInvert = true;
-  } else if (hud.mode === "ad_strafe") {
-    sumExtraLabel.textContent = "Tiros en Deadzone";
-    sumExtra.textContent = `${hud.counter_strafe_pct.toFixed(0)}%`;
-    extraCurrent = hud.counter_strafe_pct;
-    extraFormat = (value) => `${value.toFixed(1)}%`;
-  } else {
-    sumExtraLabel.textContent = "Mejor racha";
-    sumExtra.textContent = String(hud.best_streak);
-    extraCurrent = hud.best_streak;
-    extraFormat = (value) => String(Math.round(value));
+  const isPeeking = hud.mode === "peeking";
+  sumPeekLine.classList.toggle("hidden", !isPeeking);
+  if (isPeeking) {
+    sumPeekLine.textContent = `Duelos ganados: ${hud.peek_wins} / ${hud.peeks} · Fallos: ${hud.peek_failures} · Vidas restantes: ${hud.lives}`;
   }
 
-  const hitsCurrent = hud.mode === "tracking" ? hud.tracking_pct : hud.hits;
-  const hitsFormat =
-    hud.mode === "tracking"
-      ? (value: number) => `${value.toFixed(1)}%`
-      : (value: number) => String(Math.round(value));
+  const extra = extraStat(hud.mode);
+  const extraCurrent = extraValue(hud);
+
+  sumExtraLabel.textContent = extra.label;
+  sumExtra.textContent = extraCurrent === null ? "--" : extra.format(extraCurrent);
+
+  const hitsCurrent = hitsValue(hud);
+  const formatHits = hitsFormat(hud.mode);
 
   setDelta(sumScoreDelta, hud.score, previous?.score, {
     format: (value) => String(Math.round(value)),
@@ -114,10 +105,10 @@ export function renderSummary(hud: HudSnapshot): void {
   setDelta(sumAccDelta, hud.accuracy_pct, previous?.accuracy, {
     format: (value) => `${value.toFixed(1)}%`,
   });
-  setDelta(sumHitsDelta, hitsCurrent, previous?.hits, { format: hitsFormat });
+  setDelta(sumHitsDelta, hitsCurrent, previous?.hits, { format: formatHits });
   setDelta(sumExtraDelta, extraCurrent, previous?.extra, {
-    format: extraFormat,
-    invert: extraInvert,
+    format: extra.format,
+    invert: extra.lowerIsBetter,
   });
 
   if (isRecord) {
@@ -130,6 +121,16 @@ export function renderSummary(hud: HudSnapshot): void {
     hits: hitsCurrent,
     extra: extraCurrent,
   });
+
+  recordHudSession(hud);
+
+  if (!summaryProgress) {
+    summaryProgress = createProgressPanel(byId("sum-progress"), {
+      height: 128,
+      variant: "summary",
+    });
+  }
+  summaryProgress.render(hud.mode);
 
   menuOverlay.classList.add("hidden");
   summaryModal.classList.remove("hidden");

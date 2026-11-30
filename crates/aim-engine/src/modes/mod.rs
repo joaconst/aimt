@@ -18,7 +18,11 @@ const VARIETY_INITIAL: usize = 6;
 const VARIETY_MAX_ALIVE: usize = 12;
 const VARIETY_MIN_RADIUS: f32 = 0.22;
 const VARIETY_MAX_RADIUS: f32 = 0.55;
-const VARIETY_MIN_Z: f32 = -20.0;
+/// Keep every spawn fully in front of the back wall (its front face sits at
+/// z = -19.2, with trim/seam strips at -19.14). A larger radius target needs
+/// extra clearance, hence -18.4 instead of the old -20.0 which spawned
+/// targets inside/behind the wall where they were invisible.
+const VARIETY_MIN_Z: f32 = -18.4;
 const VARIETY_MAX_Z: f32 = -7.5;
 
 /// Grow: targets spawn on a timer, expand over time, and pay less as they grow.
@@ -27,6 +31,12 @@ const GROW_MAX_RADIUS: f32 = 0.52;
 const GROW_RATE: f32 = 0.15;
 const GROW_SPAWN_INTERVAL: f32 = 0.30;
 const GROW_MAX_ALIVE: usize = 18;
+/// Never let the field collapse to a single target: when the player clears
+/// targets faster than the spawn timer, top the population back up.
+const GROW_MIN_ALIVE: usize = 8;
+/// Extra spawns per tick while below `GROW_MIN_ALIVE`, so a burst of hits is
+/// refilled within a few frames instead of waiting for the 0.30 s timer.
+const GROW_CATCHUP_BATCH: usize = 2;
 
 /// Reflex: one short-lived random target at a time. Speed is rewarded, so the
 /// player has to react and flick instead of pre-aiming a predictable spot.
@@ -45,12 +55,30 @@ const REFLEX_MIN_SEPARATION_DEG: f32 = 7.0;
 /// Keep spawns at least this far from the screen center: no free crosshair hits.
 const REFLEX_MIN_CENTER_DEG: f32 = 3.0;
 
-/// Peeking: the target only stays exposed for a short window after it enters
-/// line of sight, so the player cannot pre-aim forever.
-const PEEK_WINDOW_MIN: f32 = 1.4;
-const PEEK_WINDOW_MAX: f32 = 1.8;
-const PEEK_RESPAWN_MIN: f32 = 0.35;
-const PEEK_RESPAWN_MAX: f32 = 0.7;
+/// Peeking: a reset-gated duel. The enemy is hidden until the player clears
+/// cover, then the exposure clock runs only while the enemy is visible. If it
+/// expires while the player is still exposed, the enemy fires back.
+const PEEK_WINDOW_BASE: f32 = 0.72;
+const PEEK_WINDOW_MIN: f32 = 0.50;
+const PEEK_WINDOW_STEP: f32 = 0.012;
+const PEEK_WINDOW_JITTER: f32 = 0.04;
+const PEEK_RESPAWN_MIN: f32 = 0.25;
+const PEEK_RESPAWN_MAX: f32 = 0.45;
+/// The player counts as behind cover at or below this |x|. A new enemy only
+/// spawns once the player has reset to this position.
+const PEEK_HIDE_X: f32 = 0.35;
+/// Hitting at or below this |x| counts as a tight peek instead of a wide swing.
+const PEEK_TIGHT_X: f32 = 2.0;
+const PEEK_TARGET_LIFETIME: f32 = 4.0;
+const PEEK_LIVES: u8 = 3;
+const PEEK_MIN_Z: f32 = -15.0;
+const PEEK_MAX_Z: f32 = -9.5;
+const PEEK_TARGET_X_MIN: f32 = 2.5;
+const PEEK_TARGET_X_MAX: f32 = 3.2;
+const PEEK_TARGET_RADIUS_MIN: f32 = 0.24;
+const PEEK_TARGET_RADIUS_MAX: f32 = 0.30;
+const PEEK_DRIFT_MIN: f32 = 0.2;
+const PEEK_DRIFT_MAX: f32 = 0.4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -130,6 +158,14 @@ pub struct FrameEvents {
     pub move_penalty: bool,
     pub tracking_tick: bool,
     pub session_finished: bool,
+    /// Peeking: the enemy just appeared and is waiting to be cleared.
+    pub peek_armed: bool,
+    /// -1.0 left lane, +1.0 right lane, 0.0 when no cue.
+    pub peek_side: f32,
+    /// Peeking: the exposure window ran out and the enemy shot the player.
+    pub enemy_fired: bool,
+    /// Peeking: the enemy slipped away without a duel.
+    pub peek_escape: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -151,6 +187,18 @@ pub struct HudSnapshot {
     pub counter_strafe_accurate: bool,
     pub counter_strafe_pct: f32,
     pub counter_strafe_enabled: bool,
+    /// Peeking: remaining lives before the session ends.
+    pub lives: u8,
+    /// Peeking: seconds left in the current exposure window.
+    pub duel_remaining: f32,
+    /// Peeking: total length of the current exposure window.
+    pub duel_window: f32,
+    /// Peeking: "ready", "return", "armed", "duel" or "done".
+    pub peek_state: String,
+    /// Peeking: duels entered, duels won and duels lost/escaped.
+    pub peeks: u32,
+    pub peek_wins: u32,
+    pub peek_failures: u32,
 }
 
 /// Fast deterministic PRNG for target spawns and spread sampling.
@@ -239,6 +287,14 @@ pub struct ExerciseState {
     peek_side_right: bool,
     peek_same_side_count: u8,
     peek_cooldown: f32,
+    peek_target_home_x: f32,
+    peek_window: f32,
+    peek_duel_remaining: f32,
+    peek_duel_active: bool,
+    peek_lives: u8,
+    peek_peeks: u32,
+    peek_wins: u32,
+    peek_failures: u32,
     headhunter_slot: Option<usize>,
     grow_spawn_timer: f32,
 }
@@ -277,6 +333,14 @@ impl ExerciseState {
             peek_side_right: true,
             peek_same_side_count: 0,
             peek_cooldown: 0.0,
+            peek_target_home_x: 0.0,
+            peek_window: PEEK_WINDOW_BASE,
+            peek_duel_remaining: 0.0,
+            peek_duel_active: false,
+            peek_lives: PEEK_LIVES,
+            peek_peeks: 0,
+            peek_wins: 0,
+            peek_failures: 0,
             headhunter_slot: None,
             grow_spawn_timer: 0.0,
         };
@@ -318,6 +382,14 @@ impl ExerciseState {
         self.peek_side_right = true;
         self.peek_same_side_count = 0;
         self.peek_cooldown = 0.0;
+        self.peek_target_home_x = 0.0;
+        self.peek_window = PEEK_WINDOW_BASE;
+        self.peek_duel_remaining = 0.0;
+        self.peek_duel_active = false;
+        self.peek_lives = PEEK_LIVES;
+        self.peek_peeks = 0;
+        self.peek_wins = 0;
+        self.peek_failures = 0;
         self.headhunter_slot = None;
         self.grow_spawn_timer = 0.0;
 
@@ -377,6 +449,9 @@ impl ExerciseState {
         }
 
         self.update_targets(dt, eye, &mut events);
+        if events.session_finished {
+            return events;
+        }
 
         if self.mode == ExerciseMode::Tracking {
             self.step_tracking(dt, eye, aim_dir, mouse_down, &mut events);
@@ -418,6 +493,24 @@ impl ExerciseState {
             100.0
         };
 
+        let peek_state = if self.mode == ExerciseMode::Peeking {
+            if self.finished {
+                "done".to_string()
+            } else if self.targets.is_empty() {
+                if physics.position.x.abs() <= PEEK_HIDE_X {
+                    "ready".to_string()
+                } else {
+                    "return".to_string()
+                }
+            } else if self.peek_duel_active {
+                "duel".to_string()
+            } else {
+                "armed".to_string()
+            }
+        } else {
+            String::new()
+        };
+
         HudSnapshot {
             mode: self.mode.as_str().to_string(),
             active: self.active,
@@ -436,6 +529,23 @@ impl ExerciseState {
             counter_strafe_accurate: physics.is_counter_strafe_accurate(),
             counter_strafe_pct,
             counter_strafe_enabled: self.counter_strafe_enabled,
+            lives: self.peek_lives,
+            duel_remaining: self.peek_duel_remaining.max(0.0),
+            duel_window: self.peek_window,
+            peek_state,
+            peeks: self.peek_peeks,
+            peek_wins: self.peek_wins,
+            peek_failures: self.peek_failures,
+        }
+    }
+
+    /// 0.0 when the enemy is safe, 1.0 when its exposure window is about to
+    /// run out. Used by the renderer to redden the target as danger grows.
+    pub fn peek_danger(&self) -> f32 {
+        if self.mode == ExerciseMode::Peeking && self.peek_duel_active {
+            (1.0 - self.peek_duel_remaining / self.peek_window.max(0.01)).clamp(0.0, 1.0)
+        } else {
+            0.0
         }
     }
 }

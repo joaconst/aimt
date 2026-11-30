@@ -18,6 +18,7 @@
 
       <!-- Soft screen vignette above the canvas, below HUD/crosshair -->
       <div id="arena-vignette" aria-hidden="true"></div>
+      <div id="damage-flash" aria-hidden="true"></div>
 
       <!-- Custom Crosshair -->
       <div id="crosshair" aria-hidden="true"></div>
@@ -27,6 +28,10 @@
         <div class="hud-pill">
           <span class="hud-label">TIEMPO</span>
           <span id="hud-time" class="hud-value">60.0s</span>
+        </div>
+        <div id="hud-lives-pill" class="hud-pill hidden">
+          <span class="hud-label">VIDAS</span>
+          <span id="hud-lives" class="hud-value lives">●●●</span>
         </div>
         <div class="hud-pill accent">
           <span class="hud-label">PUNTOS</span>
@@ -52,6 +57,21 @@
           <div id="strafe-deadzone-mark" class="strafe-deadzone"></div>
           <div id="strafe-bar-fill" class="strafe-bar-fill"></div>
         </div>
+      </div>
+
+      <div id="peek-hud" class="peek-hud hidden">
+        <div class="strafe-header">
+          <span>VENTANA DE DUELO</span>
+          <span id="peek-status" class="strafe-badge ok">ASÓMATE</span>
+        </div>
+        <div class="strafe-bar-bg">
+          <div id="peek-bar-fill" class="strafe-bar-fill"></div>
+        </div>
+      </div>
+
+      <div id="peek-return" class="peek-return hidden">
+        VUELVE A COBERTURA
+        <span>A / D hasta detrás de la pared</span>
       </div>
 
       <div id="lock-hint" class="lock-hint hidden">
@@ -154,7 +174,22 @@
             >
               <div class="modes-toolbar">
                 <h2 class="section-title">Modos disponibles</h2>
+                <button
+                  id="progress-toggle"
+                  class="btn-mini"
+                  type="button"
+                  aria-expanded="false"
+                  aria-controls="mode-progress"
+                >
+                  Ver progreso
+                </button>
               </div>
+
+              <section
+                id="mode-progress"
+                class="progress-host hidden"
+                aria-label="Progreso del modo seleccionado"
+              ></section>
 
               <div id="mode-grid" class="mode-list">
                 <button class="mode-card active" type="button" data-mode="aim_grid">
@@ -223,7 +258,7 @@
                 <button class="mode-card" type="button" data-mode="peeking">
                   <span class="mode-main">
                     <span class="mode-title">Peeking</span>
-                    <span class="mode-desc">Asomate desde cobertura con A-D/W-S para limpiar ángulos.</span>
+                    <span class="mode-desc">Duelo de peek: asómate, frena y dispara antes de que te vea. 3 vidas.</span>
                   </span>
                   <span class="mode-best" data-best="peeking">Mejor: --</span>
                 </button>
@@ -466,6 +501,12 @@
               >
             </div>
           </div>
+          <p id="sum-peek-line" class="summary-compare-note hidden"></p>
+          <section
+            id="sum-progress"
+            class="progress-host"
+            aria-label="Progreso del modo"
+          ></section>
           <p class="summary-compare-note">
             Deltas comparados con tu última sesión de este modo.
           </p>

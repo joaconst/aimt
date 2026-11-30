@@ -3,7 +3,7 @@ use glow::HasContext;
 use wasm_bindgen::JsCast;
 
 use crate::camera::ValorantCamera;
-use crate::modes::ExerciseState;
+use crate::modes::{ExerciseMode, ExerciseState};
 
 use materials::{rgb, GridStyle, Material};
 use mesh::{create_cube_mesh, create_fullscreen_triangle, create_sphere_mesh, Mesh};
@@ -270,7 +270,12 @@ impl GlRenderer {
 
             // Targets
             for target in &state.targets {
-                let color = if target.is_highlighted {
+                let color = if state.mode == ExerciseMode::Peeking {
+                    // Redden as the exposure window drains: the enemy is about
+                    // to shoot back.
+                    let danger = state.peek_danger();
+                    Vec3::new(0.98, 0.28 + 0.35 * (1.0 - danger), 0.32)
+                } else if target.is_highlighted {
                     Vec3::new(0.14, 0.94, 0.84)
                 } else if let Some(ttl) = target.ttl {
                     let urgency = (target.age / ttl).clamp(0.0, 1.0);
