@@ -5,9 +5,6 @@
 web/node_modules/
 web/dist/
 
-# Generated WASM package (npm run wasm)
-web/src/wasm/
-
 # Local backups
 /BACKUP/
 

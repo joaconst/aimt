@@ -55,6 +55,24 @@ Para regenerar únicamente el paquete WASM en `web/src/wasm/`:
 npm run wasm
 ```
 
+## Deploy (Vercel)
+
+El paquete WASM de `web/src/wasm/` se commitea al repo, así Vercel no necesita
+Rust. La configuración vive en `web/vercel.json`:
+
+- **Root Directory:** `web`
+- **Build Command:** `npm run build:vercel` (solo `tsc + vite`, sin `wasm-pack`)
+- **Output Directory:** `dist`
+
+Si cambiás el motor Rust, regenerá y commiteá el WASM antes de pushear:
+
+```bash
+cd web
+npm run wasm
+npm run build:vercel
+git add src/wasm
+```
+
 ## Tests
 
 Desde la raíz del proyecto:

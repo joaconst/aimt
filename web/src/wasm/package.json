@@ -1,0 +1,16 @@
+{
+  "name": "aim-engine",
+  "type": "module",
+  "description": "Low-latency WebGL2/WASM 3D aim trainer engine with 1:1 Valorant sensitivity and FOV",
+  "version": "0.1.0",
+  "files": [
+    "aim_engine_bg.wasm",
+    "aim_engine.js",
+    "aim_engine.d.ts"
+  ],
+  "main": "aim_engine.js",
+  "types": "aim_engine.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}
