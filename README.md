@@ -58,11 +58,19 @@ npm run wasm
 ## Deploy (Vercel)
 
 El paquete WASM de `web/src/wasm/` se commitea al repo, así Vercel no necesita
-Rust. La configuración vive en `web/vercel.json`:
+Rust. Hay dos configuraciones válidas:
 
+**Opción recomendada (Root Directory = `web`)**
 - **Root Directory:** `web`
 - **Build Command:** `npm run build:vercel` (solo `tsc + vite`, sin `wasm-pack`)
 - **Output Directory:** `dist`
+- Vercel usa `web/vercel.json`.
+
+**Opción desde la raíz del repo**
+- Dejá el Root Directory en la raíz.
+- Vercel usa el `vercel.json` raíz: instala `web/`, compila con `build:vercel`
+  y publica `web/dist`.
+- No requiere tocar el dashboard.
 
 Si cambiás el motor Rust, regenerá y commiteá el WASM antes de pushear:
 
