@@ -646,7 +646,7 @@ fn grow_spawns_over_time_expands_and_pays_less_as_it_grows() {
     let mut state = ExerciseState::new(41);
     state.setup_mode(ExerciseMode::Grow, true);
     state.start_session();
-    assert_eq!(state.targets.len(), 4);
+    assert_eq!(state.targets.len(), 5);
 
     let physics = test_physics();
     let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
@@ -657,8 +657,8 @@ fn grow_spawns_over_time_expands_and_pays_less_as_it_grows() {
         state.step(1.0 / 60.0, eye, Vec3::NEG_Z, &physics, false, false);
     }
 
-    assert!(state.targets.len() > 4);
-    assert!(state.targets.len() <= GROW_MAX_ALIVE);
+    // The stream fills the field up to the five-target cap and stops.
+    assert_eq!(state.targets.len(), GROW_MAX_ALIVE);
     assert!(state
         .targets
         .iter()
@@ -677,8 +677,8 @@ fn grow_spawns_over_time_expands_and_pays_less_as_it_grows() {
     assert_eq!(state.misses, misses_before);
     assert!(state.targets.len() <= GROW_MAX_ALIVE);
 
-    assert!(grow_points(0.12) > grow_points(0.40));
-    assert!(grow_points(0.40) > grow_points(GROW_MAX_RADIUS));
+    assert!(grow_points(0.12) > grow_points(0.24));
+    assert!(grow_points(0.24) > grow_points(GROW_MAX_RADIUS));
 }
 
 #[test]
@@ -913,4 +913,203 @@ fn variety_and_grow_stay_populated_under_sustained_fire() {
             "{mode:?} dropped to {min_visible} visible targets (floor {floor})"
         );
     }
+}
+
+#[test]
+fn variety_uses_a_wide_vertical_range_without_clipping_the_floor() {
+    let mut state = ExerciseState::new(77);
+    state.setup_mode(ExerciseMode::Variety, true);
+
+    let mut min_y = f32::MAX;
+    let mut max_y = f32::MIN;
+    for _ in 0..300 {
+        state.targets.clear();
+        state.spawn_variety_target();
+        let target = state.targets.last().expect("spawn must add a target");
+        assert!(
+            target.pos.y - target.radius > 0.0,
+            "variety target clipped the floor: {:?} r={}",
+            target.pos,
+            target.radius
+        );
+        min_y = min_y.min(target.pos.y);
+        max_y = max_y.max(target.pos.y);
+    }
+
+    assert!(min_y < 1.15, "no low spawns, min y = {min_y}");
+    assert!(max_y > 4.3, "no high spawns, max y = {max_y}");
+}
+
+/// Steps an Angle Hold round until the enemy has crossed far enough into the
+/// gap to become visible.
+fn hold_wait_until_visible(state: &mut ExerciseState, physics: &PlayerPhysics, eye: Vec3) -> bool {
+    for _ in 0..240 {
+        state.step(1.0 / 60.0, eye, Vec3::NEG_Z, physics, false, false);
+        if state.hold_phase == HoldPhase::Exposed {
+            if let Some(target) = state.targets.first() {
+                if target.visible_since.is_some() {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+#[test]
+fn hold_enemy_hides_behind_cover_then_crosses_the_gap_and_can_be_hit() {
+    let mut state = ExerciseState::new(53);
+    state.setup_mode(ExerciseMode::Hold, true);
+    state.start_session();
+    assert_eq!(state.targets.len(), 1);
+
+    let physics = test_physics();
+    let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+    let entry_sign = if state.hold_side_right { 1.0 } else { -1.0 };
+
+    // The initial enemy waits behind the cover panel: no line of sight and a
+    // shot into that direction is blocked by the wall.
+    assert!(!has_line_of_sight(eye, state.targets[0].pos, &state.walls));
+    assert!(state.targets[0].pos.x * entry_sign > 0.0);
+    let hidden_aim = (state.targets[0].pos - eye).normalize();
+    let blocked = state.step(1.0 / 60.0, eye, hidden_aim, &physics, true, true);
+    assert!(blocked.miss);
+    assert_eq!(state.hits, 0);
+
+    assert!(
+        hold_wait_until_visible(&mut state, &physics, eye),
+        "enemy never crossed into the gap"
+    );
+    let target = state.targets[0].clone();
+    let aim = (target.pos - eye).normalize();
+    let events = state.step(1.0 / 60.0, eye, aim, &physics, true, true);
+
+    assert!(events.hit);
+    let hud = state.snapshot(&physics);
+    assert!(hud.avg_reaction_ms > 0.0);
+    assert_eq!(hud.peeks, 1);
+    assert_eq!(hud.peek_wins, 1);
+}
+
+#[test]
+fn hold_enemy_moves_from_one_side_of_the_gap_to_the_other() {
+    let mut state = ExerciseState::new(55);
+    state.setup_mode(ExerciseMode::Hold, true);
+    state.start_session();
+
+    let physics = test_physics();
+    let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+    // A fresh spawn always starts on the side it will enter from.
+    let entry_sign = if state.hold_side_right { 1.0 } else { -1.0 };
+
+    let mut start_x = None;
+    let mut end_x = None;
+    let mut armed_cue = false;
+    for _ in 0..240 {
+        let events = state.step(1.0 / 60.0, eye, Vec3::NEG_Z, &physics, false, false);
+        armed_cue |= events.peek_armed;
+        if state.hold_phase != HoldPhase::Exposed {
+            continue;
+        }
+        let (x, phase_t) = match state.targets.first() {
+            Some(target) => (target.pos.x, state.hold_phase_t),
+            None => continue,
+        };
+        let window = state.hold_window;
+        if start_x.is_none() && phase_t >= HOLD_ENTRY_TIME + window * 0.1 {
+            start_x = Some(x);
+        }
+        if phase_t >= HOLD_ENTRY_TIME + window * 0.9 {
+            end_x = Some(x);
+            break;
+        }
+    }
+
+    let start_x = start_x.expect("enemy never entered the crossing");
+    let end_x = end_x.expect("enemy never completed the crossing");
+    assert!(
+        start_x * entry_sign > 0.0,
+        "crossing did not start on the entry side: x={start_x} sign={entry_sign}"
+    );
+    assert!(
+        end_x * entry_sign < 0.0,
+        "crossing did not reach the opposite side: x={end_x} sign={entry_sign}"
+    );
+    assert!(
+        !armed_cue,
+        "Angle Hold must not emit an armed/audio cue that reveals the entry side"
+    );
+}
+
+#[test]
+fn hold_missed_crossing_penalizes_after_first_hit_and_respawns() {
+    let mut state = ExerciseState::new(59);
+    state.setup_mode(ExerciseMode::Hold, true);
+    state.start_session();
+
+    let physics = test_physics();
+    let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+
+    assert!(hold_wait_until_visible(&mut state, &physics, eye));
+    let target = state.targets[0].clone();
+    let aim = (target.pos - eye).normalize();
+    let events = state.step(1.0 / 60.0, eye, aim, &physics, true, true);
+    assert!(events.hit);
+    assert!(state.started);
+
+    let misses_before = state.misses;
+    assert!(hold_wait_until_visible(&mut state, &physics, eye));
+    // Force a very short crossing window so the test does not wait.
+    state.hold_window = 0.05;
+    let mut missed = false;
+    for _ in 0..30 {
+        let events = state.step(1.0 / 60.0, eye, Vec3::NEG_Z, &physics, false, false);
+        if events.miss {
+            missed = true;
+            break;
+        }
+    }
+
+    assert!(
+        missed,
+        "enemy completed the crossing without a miss penalty"
+    );
+    assert_eq!(state.misses, misses_before + 1);
+    assert!(state.targets.is_empty());
+    assert!(state.hold_cooldown > 0.0);
+
+    // The next enemy still spawns after the cooldown.
+    for _ in 0..240 {
+        state.step(1.0 / 60.0, eye, Vec3::NEG_Z, &physics, false, false);
+        if !state.targets.is_empty() {
+            break;
+        }
+    }
+    assert_eq!(state.targets.len(), 1);
+}
+
+#[test]
+fn hold_entry_sides_are_random_not_alternating() {
+    let mut state = ExerciseState::new(61);
+    state.setup_mode(ExerciseMode::Hold, true);
+
+    let mut sides = Vec::new();
+    for _ in 0..64 {
+        state.targets.clear();
+        state.spawn_hold_target();
+        sides.push(state.hold_side_right);
+    }
+
+    assert!(
+        sides.iter().any(|&right| right),
+        "no right-side entries: {sides:?}"
+    );
+    assert!(
+        sides.iter().any(|&right| !right),
+        "no left-side entries: {sides:?}"
+    );
+    assert!(
+        sides.windows(2).any(|pair| pair[0] == pair[1]),
+        "sides always alternate instead of repeating randomly: {sides:?}"
+    );
 }

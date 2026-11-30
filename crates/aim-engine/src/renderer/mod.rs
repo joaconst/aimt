@@ -3,7 +3,7 @@ use glow::HasContext;
 use wasm_bindgen::JsCast;
 
 use crate::camera::ValorantCamera;
-use crate::modes::{ExerciseMode, ExerciseState};
+use crate::modes::{ExerciseMode, ExerciseState, HOLD_WALL_INNER_X};
 
 use materials::{rgb, GridStyle, Material};
 use mesh::{create_cube_mesh, create_fullscreen_triangle, create_sphere_mesh, Mesh};
@@ -262,10 +262,22 @@ impl GlRenderer {
                 }
             }
 
-            // Tactical cover walls (Picking mode).
+            // Tactical cover walls (Peeking / Angle Hold).
             for wall in &state.walls {
                 let (center, size) = wall.center_and_size();
                 self.draw_cube(vp, center, size, cover);
+            }
+            if state.mode == ExerciseMode::Hold {
+                // Thin teal strip on each inner edge so the held angle reads
+                // as a deliberate corner instead of a plain block.
+                for side in [-1.0, 1.0] {
+                    self.draw_cube(
+                        vp,
+                        Vec3::new(side * HOLD_WALL_INNER_X, 2.1, -8.67),
+                        Vec3::new(0.05, 4.2, 0.04),
+                        accent,
+                    );
+                }
             }
 
             // Targets
@@ -274,6 +286,10 @@ impl GlRenderer {
                     // Redden as the exposure window drains: the enemy is about
                     // to shoot back.
                     let danger = state.peek_danger();
+                    Vec3::new(0.98, 0.28 + 0.35 * (1.0 - danger), 0.32)
+                } else if state.mode == ExerciseMode::Hold {
+                    // Same urgency read on the reaction window.
+                    let danger = state.hold_danger();
                     Vec3::new(0.98, 0.28 + 0.35 * (1.0 - danger), 0.32)
                 } else if target.is_highlighted {
                     Vec3::new(0.14, 0.94, 0.84)

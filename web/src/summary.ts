@@ -85,9 +85,12 @@ export function renderSummary(hud: HudSnapshot): void {
     hud.mode === "tracking" ? `${hud.tracking_pct.toFixed(1)}%` : `${hud.hits} / ${hud.shots}`;
 
   const isPeeking = hud.mode === "peeking";
-  sumPeekLine.classList.toggle("hidden", !isPeeking);
+  const isHold = hud.mode === "hold";
+  sumPeekLine.classList.toggle("hidden", !isPeeking && !isHold);
   if (isPeeking) {
     sumPeekLine.textContent = `Duelos ganados: ${hud.peek_wins} / ${hud.peeks} · Fallos: ${hud.peek_failures} · Vidas restantes: ${hud.lives}`;
+  } else if (isHold) {
+    sumPeekLine.textContent = `Apariciones: ${hud.peeks} · Resueltas: ${hud.peek_wins} · Fallos: ${hud.peek_failures}`;
   }
 
   const extra = extraStat(hud.mode);

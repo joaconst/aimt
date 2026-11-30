@@ -34,7 +34,7 @@ impl ExerciseState {
                 }
             }
             ExerciseMode::Grow => {
-                for i in 0..4 {
+                for i in 0..5 {
                     self.spawn_grow_target();
                     if let Some(t) = self.targets.last_mut() {
                         t.age = i as f32 * GROW_SPAWN_INTERVAL;
@@ -63,6 +63,9 @@ impl ExerciseState {
             }
             ExerciseMode::Peeking => {
                 self.spawn_peek_target();
+            }
+            ExerciseMode::Hold => {
+                self.spawn_hold_target();
             }
         }
     }
@@ -168,8 +171,12 @@ impl ExerciseState {
         for _ in 0..24 {
             let z = self.rng.range(VARIETY_MIN_Z, VARIETY_MAX_Z);
             let radius = self.rng.range(VARIETY_MIN_RADIUS, VARIETY_MAX_RADIUS);
-            let max_x = (-z * 0.55).min(4.6);
-            let pos = Vec3::new(self.rng.range(-max_x, max_x), self.rng.range(1.15, 2.85), z);
+            let max_x = (-z * 0.60).min(5.0);
+            let y = self
+                .rng
+                .range(VARIETY_MIN_Y, VARIETY_MAX_Y)
+                .max(radius + 0.20);
+            let pos = Vec3::new(self.rng.range(-max_x, max_x), y, z);
             let overlaps = self.targets.iter().any(|t| {
                 let min_dist = t.radius + radius + 0.18;
                 t.pos.distance_squared(pos) < min_dist * min_dist
@@ -181,9 +188,13 @@ impl ExerciseState {
         }
 
         let z = self.rng.range(VARIETY_MIN_Z, VARIETY_MAX_Z);
-        let max_x = (-z * 0.55).min(4.6);
+        let max_x = (-z * 0.60).min(5.0);
         let radius = self.rng.range(VARIETY_MIN_RADIUS, VARIETY_MAX_RADIUS);
-        let pos = Vec3::new(self.rng.range(-max_x, max_x), self.rng.range(1.15, 2.85), z);
+        let y = self
+            .rng
+            .range(VARIETY_MIN_Y, VARIETY_MAX_Y)
+            .max(radius + 0.20);
+        let pos = Vec3::new(self.rng.range(-max_x, max_x), y, z);
         self.push_variety_target(pos, radius);
     }
 
@@ -354,6 +365,38 @@ impl ExerciseState {
                 .range(PEEK_TARGET_RADIUS_MIN, PEEK_TARGET_RADIUS_MAX),
             age: 0.0,
             ttl: Some(PEEK_TARGET_LIFETIME),
+            grid_slot: None,
+            visible_since: None,
+            is_highlighted: false,
+        });
+    }
+
+    /// Angle Hold: spawns the next enemy hidden behind one of the cover panels.
+    /// It stays invisible until the update loop slides it into the gap.
+    pub(super) fn spawn_hold_target(&mut self) {
+        // Pure coin flip: no forced alternation, so the entry side (and the
+        // direction of the crossing) cannot be predicted.
+        self.hold_side_right = self.rng.next_f32() < 0.5;
+
+        let sign = if self.hold_side_right { 1.0 } else { -1.0 };
+        let radius = self
+            .rng
+            .range(HOLD_TARGET_RADIUS_MIN, HOLD_TARGET_RADIUS_MAX);
+        let window = (HOLD_WINDOW_BASE - self.peek_wins as f32 * HOLD_WINDOW_STEP)
+            .max(HOLD_WINDOW_MIN)
+            + self.rng.range(-HOLD_WINDOW_JITTER, HOLD_WINDOW_JITTER);
+
+        self.hold_phase = HoldPhase::Hidden;
+        self.hold_phase_t = 0.0;
+        self.hold_hide_delay = self.rng.range(HOLD_HIDE_MIN, HOLD_HIDE_MAX);
+        self.hold_window = window.max(HOLD_WINDOW_MIN);
+
+        self.targets.push(Target {
+            pos: Vec3::new(sign * HOLD_HIDDEN_X, PLAYER_EYE_HEIGHT, HOLD_TARGET_Z),
+            vel: Vec3::ZERO,
+            radius,
+            age: 0.0,
+            ttl: None,
             grid_slot: None,
             visible_since: None,
             is_highlighted: false,

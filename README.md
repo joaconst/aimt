@@ -9,7 +9,7 @@ El motor corre íntegramente en Rust (`wasm32-unknown-unknown`): cámara, físic
 - **Sensibilidad 1:1 Valorant**: `0.07°/count` por unidad de sensibilidad (5142.857 counts para un giro de 360°), con `cm/360 = 13062.86 / (DPI × sens)`.
 - **FOV Valorant**: 103° horizontal en 16:9 → 70.5328° vertical, constante para cualquier aspect ratio (Hor+).
 - **Raw input** con `requestPointerLock({ unadjustedMovement: true })`, `getCoalescedEvents()` y filtro del primer delta al bloquear.
-- **10 modos de entrenamiento**: Gridshot, Gridshot 3×3 compacto, Headhunter, Variety, Grow, Micro-Flick, Tracking, Reflejos, A-D Strafe y Peeking como duelo de peek con vidas y oclusión real de cobertura.
+- **11 modos de entrenamiento**: Gridshot, Gridshot 3×3 compacto, Headhunter, Variety, Grow, Micro-Flick, Tracking, Reflejos, A-D Strafe, Peeking como duelo de peek con vidas y oclusión real de cobertura, y Angle Hold como drill de mantener una rendija angosta con enemigos que la cruzan de lado a lado desde lados y tiempos aleatorios.
 - **Cronómetro desde el primer impacto**: tiempo, puntos y precisión quedan en cero hasta acertar el primer objetivo. Los fallos previos dan feedback pero no cuentan; el timer de 60 s tampoco arranca.
 - **Counter-Strafe**: siempre activo; deadzone de precisión al 28% de la velocidad máxima, dispersión por movimiento y HUD de velocidad.
 - **HUD en tiempo real** y **resumen por ronda con deltas** porcentuales contra la sesión anterior de ese modo, badge de `NUEVO RÉCORD`, mejores marcas en `localStorage` y **editor de mira compatible con Valorant** (import/export de códigos y solo ajustes que existen en el juego).
@@ -90,7 +90,7 @@ cargo test
 cargo check --target wasm32-unknown-unknown
 ```
 
-Los tests cubren la cámara 1:1 (360°, clamp de pitch, FOV vertical), raycast rayo-esfera/rayo-AABB, oclusión de cobertura, física de counter-strafe, scoring de los modos, spawns aleatorios con separación mínima en Reflejos, altura de cabeza y no-repetición del Headhunter, layout, tamaño aparente y despeje del piso del 3×3, cap y respawn de Variety sin solapamiento en pantalla, crecimiento/cap/puntos de Grow, ausencia de marcador visual en impactos, TTL de reflejos, y en Peeking: spawn oculto en todo el box de reset, exposición tras un peek corto, deriva sin exponerse, pausa del reloj al cubrirse, coste de vida al expirar, fin de sesión a las 3 vidas, gating de spawn, bonus por peek ajustado y anti-repetición de lados. También cubre que Variety y Grow nunca spawnean detrás de la geometría del fondo y que mantienen la arena poblada bajo fuego sostenido, y la independencia del score de tracking respecto del refresh rate.
+Los tests cubren la cámara 1:1 (360°, clamp de pitch, FOV vertical), raycast rayo-esfera/rayo-AABB, oclusión de cobertura, física de counter-strafe, scoring de los modos, spawns aleatorios con separación mínima en Reflejos, altura de cabeza y no-repetición del Headhunter, layout, tamaño aparente y despeje del piso del 3×3, cap y respawn de Variety sin solapamiento en pantalla, rango vertical de Variety sin atravesar el piso, crecimiento/cap/puntos de Grow, ausencia de marcador visual en impactos, TTL de reflejos, y en Peeking: spawn oculto en todo el box de reset, exposición tras un peek corto, deriva sin exponerse, pausa del reloj al cubrirse, coste de vida al expirar, fin de sesión a las 3 vidas, gating de spawn, bonus por peek ajustado y anti-repetición de lados. En Angle Hold cubre el spawn oculto detrás del cover, el disparo bloqueado por la pared, el cruce visible de lado a lado, el registro de reacción, la penalización por completar el cruce sin disparo y el respawn, los lados de entrada aleatorios y la aparición sin cue de audio. También cubre que Variety y Grow nunca spawnean detrás de la geometría del fondo y que mantienen la arena poblada bajo fuego sostenido, y la independencia del score de tracking respecto del refresh rate.
 
 ## Controles
 
@@ -111,13 +111,14 @@ Los tests cubren la cámara 1:1 (360°, clamp de pitch, FOV vertical), raycast r
 | **Aim // Gridshot** | 3 objetivos simultáneos en una cuadrícula 4×3, reaparecen sin repetir slot | Puntos, precisión, racha |
 | **Aim // Gridshot 3×3** | 3 objetivos simultáneos en un bloque 3×3 cercano y grande (9 slots, respawn en slot libre) | Puntos, precisión, racha |
 | **Aim // Headhunter** | 1 objetivo a la vez en horizontal, siempre a 1.65 m (altura de cabeza), sin repetir la misma posición | Puntos, precisión, racha |
-| **Aim // Variety** | Hasta 12 objetivos a distintas distancias (tamaños variados); al romperlos reaparecen | Puntos, precisión, racha |
-| **Aim // Grow** | Aparecen chicos y crecen con el tiempo; al llegar al tamaño máximo se van sin penalizar. Más chicos = más puntos | Puntos, precisión, racha |
+| **Aim // Variety** | Hasta 12 objetivos a distintas distancias y tamaños, con un rango vertical amplio (desde cerca del piso hasta bien por encima de la línea de ojos); al romperlos reaparecen | Puntos, precisión, racha |
+| **Aim // Grow** | Hasta 5 objetivos que aparecen chicos y crecen con el tiempo; al llegar al tope de tamaño (radio 0.32) se van sin penalizar. Más chicos = más puntos | Puntos, precisión, racha |
 | **Aim // Micro-Flick** | Objetivos chicos a mayor distancia | Puntos, precisión, racha |
 | **Tracking** | Objetivo móvil con cambios de dirección; mantener el clic sobre él | % de tiempo en objetivo, puntos |
 | **Reflejos** | Un objetivo a la vez en posición aleatoria; TTL 0.75 s y bonus por reacción rápida | Reacción promedio (ms), precisión |
 | **A-D // Strafe** | Disparar en movimiento frenando con counter-strafe | % de tiros en deadzone, precisión |
 | **Peeking // Peek Duel** | Duelo con 3 vidas: el enemigo espera oculto y solo aparece cuando te asomás. Tenés 0.72 s (baja a 0.50 s con cada kill) para frenar y disparar; si expira mientras estás expuesto, te dispara. El siguiente enemigo solo aparece cuando volvés detrás de la pared | Exposición promedio (ms), bonus por peek ajustado y disparo frenado, duelos ganados, precisión |
+| **Angle Hold // Hold** | Mantenés una rendija angosta (~70 px a 1080p): el enemigo espera oculto detrás de una de dos coberturas, entra desde un lado aleatorio sin aviso sonoro y cruza de lado a lado. Tenés 0.40 s (baja con cada acierto hasta 0.22 s) para dispararle antes de que llegue a la esquina opuesta; si completa el cruce, cuenta como fallo y resta puntos. Sin movimiento ni vidas, 60 s | Reacción promedio (ms), apariciones, resueltas y fallos |
 
 ## Sensibilidad
 
@@ -157,7 +158,7 @@ aimt/
 │       │   ├── targets.rs      # Vida, crecimiento y respawn
 │       │   ├── shooting.rs     # Disparos, impactos y scoring
 │       │   ├── tracking.rs     # Modo Tracking
-│       │   └── tests.rs        # Tests del motor (22)
+│       │   └── tests.rs        # Tests del motor (37)
 │       ├── renderer/           # Renderer WebGL2 (glow)
 │       │   ├── mod.rs          # Entrada y frame
 │       │   ├── shaders.rs      # Shaders GLSL
@@ -199,6 +200,6 @@ aimt/
 - El resumen compara cada métrica contra la última sesión guardada de ese modo; la primera vez muestra `—` y el badge `NUEVO RÉCORD` aparece solo si superás tu mejor marca.
 - `docs/ROADMAP.md` concentra el backlog de polish; `docs/implementation_plan.md` y `docs/implementation_view_plan.md` son las notas de diseño originales.
 - El gráfico de progreso guarda las últimas 40 sesiones de cada modo en `localStorage` (`aimt_history`); no sale del navegador.
-- `web/src/wasm/` es generado y no se versiona; `npm run dev` y `npm run build` lo recrean.
+- `web/src/wasm/` es generado por `wasm-pack` y se versiona para que Vercel no necesite Rust; después de tocar el motor hay que regenerarlo con `npm run wasm` y commitearlo.
 - Si editás Rust con `npm run dev` ya corriendo, Vite no recompila el WASM: reiniciá el dev server (o corré `npm run wasm`) para ver los cambios.
 - Si la sensación no coincide con Valorant, revisá que la sens del input sea la misma, que no haya zoom de página y usá Chrome/Edge.

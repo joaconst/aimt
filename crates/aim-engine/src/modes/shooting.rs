@@ -71,6 +71,12 @@ impl ExerciseState {
                     }
                     points
                 }
+                ExerciseMode::Hold => {
+                    let window = self.hold_window.max(0.01);
+                    let since = removed.visible_since.unwrap_or(self.clock);
+                    let remaining = ((window - (self.clock - since)) / window).clamp(0.0, 1.0);
+                    (100.0 + 120.0 * remaining).round() as i32
+                }
                 _ => 100,
             };
             self.score += base_points + (self.streak.min(10) as i32 * 10);
@@ -116,6 +122,12 @@ impl ExerciseState {
                 }
                 ExerciseMode::AdStrafe => self.spawn_ad_target(),
                 ExerciseMode::Peeking => {}
+                ExerciseMode::Hold => {
+                    self.peek_wins += 1;
+                    self.hold_phase = HoldPhase::Cooldown;
+                    self.hold_phase_t = 0.0;
+                    self.hold_cooldown = self.rng.range(HOLD_COOLDOWN_MIN, HOLD_COOLDOWN_MAX);
+                }
                 ExerciseMode::Tracking => {}
             }
         } else {

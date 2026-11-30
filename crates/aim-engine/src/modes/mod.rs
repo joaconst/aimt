@@ -23,17 +23,24 @@ const VARIETY_MAX_RADIUS: f32 = 0.55;
 /// extra clearance, hence -18.4 instead of the old -20.0 which spawned
 /// targets inside/behind the wall where they were invisible.
 const VARIETY_MIN_Z: f32 = -18.4;
-const VARIETY_MAX_Z: f32 = -7.5;
+const VARIETY_MAX_Z: f32 = -7.0;
+/// Vertical spread: spawns may sit low near the floor or high above eye level
+/// so the drill also trains vertical flicks instead of a flat band.
+const VARIETY_MIN_Y: f32 = 0.60;
+const VARIETY_MAX_Y: f32 = 4.5;
 
 /// Grow: targets spawn on a timer, expand over time, and pay less as they grow.
 const GROW_MIN_RADIUS: f32 = 0.12;
-const GROW_MAX_RADIUS: f32 = 0.52;
-const GROW_RATE: f32 = 0.15;
+const GROW_MAX_RADIUS: f32 = 0.32;
+/// Slower growth keeps the time to reach the (smaller) cap around 2.6 s.
+const GROW_RATE: f32 = 0.075;
 const GROW_SPAWN_INTERVAL: f32 = 0.30;
-const GROW_MAX_ALIVE: usize = 18;
+/// Aimlabs' Multishot keeps five targets alive: Grow mirrors that cap with the
+/// growing-target twist.
+const GROW_MAX_ALIVE: usize = 5;
 /// Never let the field collapse to a single target: when the player clears
 /// targets faster than the spawn timer, top the population back up.
-const GROW_MIN_ALIVE: usize = 8;
+const GROW_MIN_ALIVE: usize = 3;
 /// Extra spawns per tick while below `GROW_MIN_ALIVE`, so a burst of hits is
 /// refilled within a few frames instead of waiting for the 0.30 s timer.
 const GROW_CATCHUP_BATCH: usize = 2;
@@ -80,6 +87,40 @@ const PEEK_TARGET_RADIUS_MAX: f32 = 0.30;
 const PEEK_DRIFT_MIN: f32 = 0.2;
 const PEEK_DRIFT_MAX: f32 = 0.4;
 
+/// Angle Hold: the player stays still and holds a narrow gap. Enemies wait
+/// hidden behind one of the two cover panels, cross the gap from side to side
+/// and must be shot before they reach the far corner. It is the inverse drill
+/// of Peeking, inspired by the "hold an angle" mode of okiaimx.
+///
+/// A 0.82 m gap reads as roughly 70 px at 1920x1080; the target is small enough
+/// to cross that slit without covering the whole window.
+const HOLD_GAP: f32 = 0.82;
+pub(crate) const HOLD_WALL_INNER_X: f32 = HOLD_GAP * 0.5;
+const HOLD_WALL_OUTER_X: f32 = 6.6;
+const HOLD_WALL_Z: f32 = -9.0;
+const HOLD_WALL_HEIGHT: f32 = 4.2;
+const HOLD_WALL_DEPTH: f32 = 0.6;
+const HOLD_TARGET_Z: f32 = -9.7;
+/// The enemy waits fully behind a panel, then crosses from one visible edge
+/// (inside the gap) to the other. `HOLD_CROSS_X` keeps the sphere's inner edge
+/// poking into the slit, so it is visible and shootable even while its center
+/// is still tucked behind the corner.
+const HOLD_HIDDEN_X: f32 = 0.71;
+const HOLD_CROSS_X: f32 = 0.44;
+const HOLD_TARGET_RADIUS_MIN: f32 = 0.16;
+const HOLD_TARGET_RADIUS_MAX: f32 = 0.20;
+const HOLD_ENTRY_TIME: f32 = 0.06;
+const HOLD_WINDOW_BASE: f32 = 0.40;
+const HOLD_WINDOW_MIN: f32 = 0.22;
+const HOLD_WINDOW_STEP: f32 = 0.006;
+/// Wide jitter and hide/cooldown ranges keep the next appearance from becoming
+/// a learnable rhythm.
+const HOLD_WINDOW_JITTER: f32 = 0.04;
+const HOLD_HIDE_MIN: f32 = 0.12;
+const HOLD_HIDE_MAX: f32 = 0.55;
+const HOLD_COOLDOWN_MIN: f32 = 0.08;
+const HOLD_COOLDOWN_MAX: f32 = 0.24;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExerciseMode {
@@ -93,6 +134,16 @@ pub enum ExerciseMode {
     Reflex,
     AdStrafe,
     Peeking,
+    Hold,
+}
+
+/// Phases of a single Angle Hold enemy: waiting behind cover, crossing the
+/// gap, and the short pause before the next one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HoldPhase {
+    Hidden,
+    Exposed,
+    Cooldown,
 }
 
 impl ExerciseMode {
@@ -107,6 +158,7 @@ impl ExerciseMode {
             "reflex" => Self::Reflex,
             "ad_strafe" => Self::AdStrafe,
             "peeking" => Self::Peeking,
+            "hold" => Self::Hold,
             _ => Self::AimGrid,
         }
     }
@@ -123,6 +175,7 @@ impl ExerciseMode {
             Self::Reflex => "reflex",
             Self::AdStrafe => "ad_strafe",
             Self::Peeking => "peeking",
+            Self::Hold => "hold",
         }
     }
 
@@ -297,6 +350,12 @@ pub struct ExerciseState {
     peek_failures: u32,
     headhunter_slot: Option<usize>,
     grow_spawn_timer: f32,
+    hold_phase: HoldPhase,
+    hold_phase_t: f32,
+    hold_hide_delay: f32,
+    hold_cooldown: f32,
+    hold_side_right: bool,
+    hold_window: f32,
 }
 
 impl ExerciseState {
@@ -343,6 +402,12 @@ impl ExerciseState {
             peek_failures: 0,
             headhunter_slot: None,
             grow_spawn_timer: 0.0,
+            hold_phase: HoldPhase::Cooldown,
+            hold_phase_t: 0.0,
+            hold_hide_delay: 0.0,
+            hold_cooldown: 0.0,
+            hold_side_right: true,
+            hold_window: HOLD_WINDOW_BASE,
         };
         s.setup_mode(ExerciseMode::AimGrid, true);
         s
@@ -392,6 +457,12 @@ impl ExerciseState {
         self.peek_failures = 0;
         self.headhunter_slot = None;
         self.grow_spawn_timer = 0.0;
+        self.hold_phase = HoldPhase::Cooldown;
+        self.hold_phase_t = 0.0;
+        self.hold_hide_delay = 0.0;
+        self.hold_cooldown = 0.0;
+        self.hold_side_right = true;
+        self.hold_window = HOLD_WINDOW_BASE;
 
         self.build_arena_geometry();
         self.spawn_initial_targets();
@@ -411,6 +482,17 @@ impl ExerciseState {
                 Vec3::new(0.0, 1.7, -4.2),
                 Vec3::new(2.7, 3.4, 0.7),
             ));
+        } else if self.mode == ExerciseMode::Hold {
+            // Two symmetric panels leave a central gap. Their inner edges are
+            // the angles the player holds; enemies wait behind them.
+            let center_x = (HOLD_WALL_INNER_X + HOLD_WALL_OUTER_X) * 0.5;
+            let width = HOLD_WALL_OUTER_X - HOLD_WALL_INNER_X;
+            for side in [-1.0, 1.0] {
+                self.walls.push(Aabb::from_center_size(
+                    Vec3::new(side * center_x, HOLD_WALL_HEIGHT * 0.5, HOLD_WALL_Z),
+                    Vec3::new(width, HOLD_WALL_HEIGHT, HOLD_WALL_DEPTH),
+                ));
+            }
         }
     }
 
@@ -493,6 +575,15 @@ impl ExerciseState {
             100.0
         };
 
+        let hold_visible_since = if self.mode == ExerciseMode::Hold {
+            self.targets.first().and_then(|t| t.visible_since)
+        } else {
+            None
+        };
+        let hold_remaining = hold_visible_since
+            .map(|since| (self.hold_window - (self.clock - since)).max(0.0))
+            .unwrap_or(0.0);
+
         let peek_state = if self.mode == ExerciseMode::Peeking {
             if self.finished {
                 "done".to_string()
@@ -506,6 +597,12 @@ impl ExerciseState {
                 "duel".to_string()
             } else {
                 "armed".to_string()
+            }
+        } else if self.mode == ExerciseMode::Hold {
+            if hold_visible_since.is_some() {
+                "duel".to_string()
+            } else {
+                String::new()
             }
         } else {
             String::new()
@@ -530,8 +627,16 @@ impl ExerciseState {
             counter_strafe_pct,
             counter_strafe_enabled: self.counter_strafe_enabled,
             lives: self.peek_lives,
-            duel_remaining: self.peek_duel_remaining.max(0.0),
-            duel_window: self.peek_window,
+            duel_remaining: if self.mode == ExerciseMode::Hold {
+                hold_remaining
+            } else {
+                self.peek_duel_remaining.max(0.0)
+            },
+            duel_window: if self.mode == ExerciseMode::Hold {
+                self.hold_window
+            } else {
+                self.peek_window
+            },
             peek_state,
             peeks: self.peek_peeks,
             peek_wins: self.peek_wins,
@@ -547,5 +652,16 @@ impl ExerciseState {
         } else {
             0.0
         }
+    }
+
+    /// Angle Hold: 0.0 while the enemy is safe, 1.0 when its reaction window
+    /// is about to expire.
+    pub fn hold_danger(&self) -> f32 {
+        if self.mode == ExerciseMode::Hold {
+            if let Some(since) = self.targets.first().and_then(|t| t.visible_since) {
+                return ((self.clock - since) / self.hold_window.max(0.01)).clamp(0.0, 1.0);
+            }
+        }
+        0.0
     }
 }

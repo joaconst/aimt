@@ -9,4 +9,5 @@ export const MODE_LABELS: Record<string, string> = {
   reflex: "Reflejos",
   ad_strafe: "A-D Strafe",
   peeking: "Peeking",
+  hold: "Angle Hold",
 };

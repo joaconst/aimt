@@ -19,6 +19,7 @@ export function createHudController(crosshair: CrosshairOverlay): HudController 
   const strafeStatus = byId<HTMLElement>("strafe-status");
   const strafeBarFill = byId<HTMLElement>("strafe-bar-fill");
   const peekHud = byId<HTMLElement>("peek-hud");
+  const peekHudLabel = byId<HTMLElement>("peek-hud-label");
   const peekBarFill = byId<HTMLElement>("peek-bar-fill");
   const peekStatus = byId<HTMLElement>("peek-status");
   const peekReturn = byId<HTMLElement>("peek-return");
@@ -29,7 +30,7 @@ export function createHudController(crosshair: CrosshairOverlay): HudController 
       hudScore.textContent = String(hud.score);
       hudAcc.textContent = `${hud.accuracy_pct.toFixed(0)}%`;
 
-      if (hud.mode === "reflex" || hud.mode === "peeking") {
+      if (hud.mode === "reflex" || hud.mode === "peeking" || hud.mode === "hold") {
         hudExtraLabel.textContent = hud.mode === "peeking" ? "EXPOSICIÓN" : "REACCIÓN";
         hudExtra.textContent =
           hud.avg_reaction_ms > 0 ? `${Math.round(hud.avg_reaction_ms)}ms` : "--";
@@ -54,8 +55,10 @@ export function createHudController(crosshair: CrosshairOverlay): HudController 
       }
 
       const isPeeking = hud.mode === "peeking";
+      const isHold = hud.mode === "hold";
       const duelVisible =
-        isPeeking && (hud.peek_state === "duel" || hud.peek_state === "armed");
+        (isPeeking && (hud.peek_state === "duel" || hud.peek_state === "armed")) ||
+        (isHold && hud.peek_state === "duel");
 
       livesPill.classList.toggle("hidden", !isPeeking);
       if (isPeeking) {
@@ -66,6 +69,7 @@ export function createHudController(crosshair: CrosshairOverlay): HudController 
 
       peekHud.classList.toggle("hidden", !duelVisible || !locked);
       if (duelVisible) {
+        peekHudLabel.textContent = isHold ? "VENTANA DE REACCIÓN" : "VENTANA DE DUELO";
         const ratio =
           hud.duel_window > 0
             ? Math.max(0, Math.min(1, hud.duel_remaining / hud.duel_window))
@@ -73,8 +77,9 @@ export function createHudController(crosshair: CrosshairOverlay): HudController 
         peekBarFill.style.width = `${Math.round(ratio * 100)}%`;
         peekBarFill.style.backgroundColor =
           ratio > 0.5 ? "var(--ok)" : ratio > 0.25 ? "#f5b942" : "var(--accent)";
-        peekStatus.textContent =
-          hud.peek_state === "armed"
+        peekStatus.textContent = isHold
+          ? `${Math.max(0, Math.round(hud.duel_remaining * 1000))} ms`
+          : hud.peek_state === "armed"
             ? "ASÓMATE"
             : `${Math.max(0, Math.round(hud.duel_remaining * 1000))} ms`;
         peekStatus.className = `strafe-badge ${

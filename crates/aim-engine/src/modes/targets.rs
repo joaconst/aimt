@@ -198,6 +198,80 @@ impl ExerciseState {
                     }
                 }
             }
+            ExerciseMode::Hold => {
+                let clock = self.clock;
+                let window = self.hold_window;
+                self.hold_phase_t += dt;
+                match self.hold_phase {
+                    HoldPhase::Hidden => {
+                        if self.hold_phase_t >= self.hold_hide_delay {
+                            self.hold_phase = HoldPhase::Exposed;
+                            self.hold_phase_t = 0.0;
+                            // Silent appearance: no cue that reveals the entry
+                            // side or gives away the timing.
+                        }
+                    }
+                    HoldPhase::Exposed => {
+                        let sign = if self.hold_side_right { 1.0 } else { -1.0 };
+                        let phase_t = self.hold_phase_t;
+
+                        // Entry: slide out from behind the panel to the near
+                        // edge of the gap. Crossing: travel across the whole
+                        // gap toward the opposite corner at a constant speed.
+                        let x = if phase_t < HOLD_ENTRY_TIME {
+                            let t = (phase_t / HOLD_ENTRY_TIME).clamp(0.0, 1.0);
+                            let eased = t * t * (3.0 - 2.0 * t);
+                            sign * (HOLD_HIDDEN_X + (HOLD_CROSS_X - HOLD_HIDDEN_X) * eased)
+                        } else {
+                            let cross_t = ((phase_t - HOLD_ENTRY_TIME) / window).clamp(0.0, 1.0);
+                            sign * HOLD_CROSS_X * (1.0 - 2.0 * cross_t)
+                        };
+
+                        let mut first_visible = false;
+                        if let Some(t) = self.targets.first_mut() {
+                            t.pos.x = x;
+                            t.age += dt;
+                            if t.visible_since.is_none()
+                                && has_line_of_sight(eye, t.pos, &self.walls)
+                            {
+                                t.visible_since = Some(clock);
+                                first_visible = true;
+                            }
+                        }
+
+                        if first_visible {
+                            self.peek_peeks += 1;
+                        }
+
+                        if phase_t >= HOLD_ENTRY_TIME + window {
+                            // The enemy crossed the gap without being shot:
+                            // the reaction was too slow. Clear it and start
+                            // the next hide/peek cycle.
+                            self.targets.clear();
+                            self.hold_phase = HoldPhase::Cooldown;
+                            self.hold_phase_t = 0.0;
+                            self.hold_cooldown =
+                                self.rng.range(HOLD_COOLDOWN_MIN, HOLD_COOLDOWN_MAX);
+                            if self.started {
+                                self.shots += 1;
+                                self.misses += 1;
+                                self.streak = 0;
+                                self.score = (self.score - 50).max(0);
+                                self.peek_failures += 1;
+                                events.miss = true;
+                            }
+                        }
+                    }
+                    HoldPhase::Cooldown => {
+                        if self.targets.is_empty() {
+                            self.hold_cooldown -= dt;
+                            if self.hold_cooldown <= 0.0 {
+                                self.spawn_hold_target();
+                            }
+                        }
+                    }
+                }
+            }
             _ => {
                 for t in &mut self.targets {
                     t.age += dt;
