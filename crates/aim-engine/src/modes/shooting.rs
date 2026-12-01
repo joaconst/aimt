@@ -45,6 +45,13 @@ impl ExerciseState {
             }
 
             let removed = self.targets.remove(idx);
+            // Remember where the target stood so the replacement can avoid that
+            // exact spot (see `ClearedTarget`).
+            self.last_cleared = Some(ClearedTarget {
+                pos: removed.pos,
+                radius: removed.radius,
+                at: self.clock,
+            });
             self.hits += 1;
             self.streak += 1;
             self.best_streak = self.best_streak.max(self.streak);
@@ -96,11 +103,15 @@ impl ExerciseState {
             }
 
             match self.mode {
-                ExerciseMode::AimGrid => self.spawn_grid_target(0.42, 4.8, 2.4, -12.0, 4, 3, 1.85),
-                ExerciseMode::AimGrid3x3 => {
-                    self.spawn_grid_target(0.55, 3.2, 2.4, -7.0, 3, 3, 1.85)
+                ExerciseMode::AimGrid => {
+                    self.spawn_grid_target(0.42, 4.8, 2.4, -12.0, 4, 3, 1.85, removed.grid_slot)
                 }
-                ExerciseMode::AimMicro => self.spawn_grid_target(0.21, 3.2, 1.5, -16.0, 4, 3, 1.85),
+                ExerciseMode::AimGrid3x3 => {
+                    self.spawn_grid_target(0.55, 3.2, 2.4, -7.0, 3, 3, 1.85, removed.grid_slot)
+                }
+                ExerciseMode::AimMicro => {
+                    self.spawn_grid_target(0.21, 3.2, 1.5, -16.0, 4, 3, 1.85, removed.grid_slot)
+                }
                 ExerciseMode::Headhunter => self.spawn_headhunter_target(),
                 ExerciseMode::Variety => {
                     // Ramp up to the cap, then keep the screen populated.

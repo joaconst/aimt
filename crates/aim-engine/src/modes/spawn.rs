@@ -5,7 +5,7 @@ impl ExerciseState {
         match self.mode {
             ExerciseMode::AimGrid => {
                 for _ in 0..3 {
-                    self.spawn_grid_target(0.42, 4.8, 2.4, -12.0, 4, 3, 1.85);
+                    self.spawn_grid_target(0.42, 4.8, 2.4, -12.0, 4, 3, 1.85, None);
                 }
             }
             ExerciseMode::AimGrid3x3 => {
@@ -22,7 +22,7 @@ impl ExerciseState {
             }
             ExerciseMode::AimMicro => {
                 for _ in 0..3 {
-                    self.spawn_grid_target(0.21, 3.2, 1.5, -16.0, 4, 3, 1.85);
+                    self.spawn_grid_target(0.21, 3.2, 1.5, -16.0, 4, 3, 1.85, None);
                 }
             }
             ExerciseMode::Headhunter => {
@@ -70,6 +70,9 @@ impl ExerciseState {
         }
     }
 
+    /// Picks a free grid slot for a new target. `avoid_slot` is the slot the
+    /// player just cleared: excluding it guarantees the replacement always
+    /// forces a new flick instead of respawning under the crosshair.
     pub(super) fn spawn_grid_target(
         &mut self,
         radius: f32,
@@ -79,15 +82,27 @@ impl ExerciseState {
         cols: usize,
         rows: usize,
         center_y: f32,
+        avoid_slot: Option<usize>,
     ) {
         let total = cols * rows;
-        let mut slot = (self.rng.next_u64() as usize) % total;
-        for _ in 0..total {
-            if !self.targets.iter().any(|t| t.grid_slot == Some(slot)) {
-                break;
-            }
-            slot = (slot + 1) % total;
+        let free_slots = |targets: &[Target], avoid: Option<usize>| -> Vec<usize> {
+            (0..total)
+                .filter(|slot| Some(*slot) != avoid)
+                .filter(|slot| !targets.iter().any(|t| t.grid_slot == Some(*slot)))
+                .collect()
+        };
+
+        let mut free = free_slots(&self.targets, avoid_slot);
+        if free.is_empty() {
+            // Every free slot was the cleared one: fall back to any free slot
+            // rather than dropping the target from the drill.
+            free = free_slots(&self.targets, None);
         }
+        if free.is_empty() {
+            return;
+        }
+
+        let slot = free[(self.rng.next_u64() as usize) % free.len()];
         self.spawn_grid_target_at(radius, span_x, span_y, z, cols, rows, center_y, slot);
     }
 
@@ -165,9 +180,53 @@ impl ExerciseState {
         })
     }
 
+    /// True when `pos` sits on top of the target the player just destroyed.
+    /// Without this the replacement can land on the exact spot that was just
+    /// shot, which with identical targets reads as a hit that did nothing.
+    fn near_cleared(&self, pos: Vec3, radius: f32, slack: f32) -> bool {
+        let Some(cleared) = self.last_cleared else {
+            return false;
+        };
+        let elapsed = self.clock - cleared.at;
+        if elapsed < 0.0 || elapsed > CLEARED_GUARD {
+            return false;
+        }
+        let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+        let dist = (pos - eye).length().max(0.001);
+        let dir = (pos - eye) / dist;
+        let cleared_dist = (cleared.pos - eye).length().max(0.001);
+        let sep = dir
+            .dot((cleared.pos - eye) / cleared_dist)
+            .clamp(-1.0, 1.0)
+            .acos();
+        let new_angle = (radius / dist).atan();
+        let cleared_angle = (cleared.radius / cleared_dist).atan();
+        sep < (new_angle + cleared_angle) * slack
+    }
+
+    /// Smallest distance from `pos` to anything a fresh spawn should stay away
+    /// from: the living targets and the position just cleared. Used to pick the
+    /// best available candidate when rejection sampling runs out of tries.
+    fn spawn_clearance(&self, pos: Vec3) -> f32 {
+        let mut clearance = self
+            .targets
+            .iter()
+            .map(|t| (t.pos - pos).length())
+            .fold(f32::MAX, f32::min);
+        if let Some(cleared) = self.last_cleared {
+            let elapsed = self.clock - cleared.at;
+            if (0.0..=CLEARED_GUARD).contains(&elapsed) {
+                clearance = clearance.min((cleared.pos - pos).length());
+            }
+        }
+        clearance
+    }
+
     /// Spawns a target at a random distance/size, rejecting overlaps so a full
-    /// screen of 12 targets stays readable.
+    /// screen of 12 targets stays readable. It also refuses to reuse the spot
+    /// the player just shot.
     pub(super) fn spawn_variety_target(&mut self) {
+        let mut best: Option<(Vec3, f32, f32)> = None; // pos, radius, clearance
         for _ in 0..24 {
             let z = self.rng.range(VARIETY_MIN_Z, VARIETY_MAX_Z);
             let radius = self.rng.range(VARIETY_MIN_RADIUS, VARIETY_MAX_RADIUS);
@@ -180,22 +239,23 @@ impl ExerciseState {
             let overlaps = self.targets.iter().any(|t| {
                 let min_dist = t.radius + radius + 0.18;
                 t.pos.distance_squared(pos) < min_dist * min_dist
-            }) || self.overlaps_on_screen(pos, radius, 1.15);
+            }) || self.overlaps_on_screen(pos, radius, 1.15)
+                || self.near_cleared(pos, radius, 1.15);
             if !overlaps {
                 self.push_variety_target(pos, radius);
                 return;
             }
+            let clearance = self.spawn_clearance(pos);
+            if best.is_none_or(|b| clearance > b.2) {
+                best = Some((pos, radius, clearance));
+            }
         }
 
-        let z = self.rng.range(VARIETY_MIN_Z, VARIETY_MAX_Z);
-        let max_x = (-z * 0.60).min(5.0);
-        let radius = self.rng.range(VARIETY_MIN_RADIUS, VARIETY_MAX_RADIUS);
-        let y = self
-            .rng
-            .range(VARIETY_MIN_Y, VARIETY_MAX_Y)
-            .max(radius + 0.20);
-        let pos = Vec3::new(self.rng.range(-max_x, max_x), y, z);
-        self.push_variety_target(pos, radius);
+        // Fallback: keep the population up with the most separated candidate
+        // instead of a blind random one.
+        if let Some((pos, radius, _)) = best {
+            self.push_variety_target(pos, radius);
+        }
     }
 
     pub(super) fn push_variety_target(&mut self, pos: Vec3, radius: f32) {
@@ -212,20 +272,28 @@ impl ExerciseState {
     }
 
     pub(super) fn spawn_grow_target(&mut self) {
-        let mut pos = Vec3::ZERO;
+        let mut best: Option<(Vec3, f32)> = None; // pos, clearance
         for _ in 0..16 {
             let candidate = Vec3::new(
                 self.rng.range(-4.2, 4.2),
                 self.rng.range(1.2, 2.9),
                 self.rng.range(-16.0, -10.0),
             );
-            pos = candidate;
             // Separate by a mid-life radius so the stream stays readable as
-            // targets expand, without making late spawns impossible.
-            if !self.overlaps_on_screen(candidate, GROW_MAX_RADIUS * 0.5, 1.15) {
+            // targets expand, without making late spawns impossible. The spot
+            // just cleared is treated like one more sphere with that radius.
+            let clear = !self.overlaps_on_screen(candidate, GROW_MAX_RADIUS * 0.5, 1.15)
+                && !self.near_cleared(candidate, GROW_MAX_RADIUS * 0.5, 1.15);
+            let clearance = self.spawn_clearance(candidate);
+            if clear {
+                best = Some((candidate, clearance));
                 break;
             }
+            if best.is_none_or(|b| clearance > b.1) {
+                best = Some((candidate, clearance));
+            }
         }
+        let pos = best.map_or(Vec3::ZERO, |b| b.0);
         self.targets.push(Target {
             pos,
             vel: Vec3::ZERO,
@@ -245,8 +313,12 @@ impl ExerciseState {
 
         // Rejection sampling keeps every spawn far enough from the crosshair
         // and from the previous target to force a real reaction + flick.
-        let mut pos = Vec3::new(REFLEX_MAX_X, REFLEX_MIN_Y, -REFLEX_MIN_DIST);
+        let default_pos = Vec3::new(REFLEX_MAX_X, REFLEX_MIN_Y, -REFLEX_MIN_DIST);
+        let mut pos = default_pos;
         let mut dir = (pos - eye).normalize();
+        // Candidates that break a soft rule are still tracked, so a failed
+        // sample never drops the target on a lazy default spot.
+        let mut fallback: Option<(Vec3, Vec3, f32)> = None; // pos, dir, score
         for _ in 0..24 {
             let candidate = Vec3::new(
                 self.rng.range(REFLEX_MIN_X, REFLEX_MAX_X),
@@ -254,17 +326,27 @@ impl ExerciseState {
                 -self.rng.range(REFLEX_MIN_DIST, REFLEX_MAX_DIST),
             );
             let candidate_dir = (candidate - eye).normalize();
-            if candidate_dir.dot(Vec3::NEG_Z) > min_center_cos {
-                continue;
+            let center_ok = candidate_dir.dot(Vec3::NEG_Z) <= min_center_cos;
+            let separation_ok = self
+                .reflex_last_dir
+                .is_none_or(|last| candidate_dir.dot(last) <= min_separation_cos);
+            if center_ok && separation_ok {
+                pos = candidate;
+                dir = candidate_dir;
+                break;
             }
-            if let Some(last) = self.reflex_last_dir {
-                if candidate_dir.dot(last) > min_separation_cos {
-                    continue;
-                }
+            // Farthest from the previous spawn and from the crosshair wins.
+            let score = 1.0 - candidate_dir.dot(self.reflex_last_dir.unwrap_or(Vec3::NEG_Z))
+                + (1.0 - candidate_dir.dot(Vec3::NEG_Z));
+            if fallback.is_none_or(|f| score > f.2) {
+                fallback = Some((candidate, candidate_dir, score));
             }
-            pos = candidate;
-            dir = candidate_dir;
-            break;
+        }
+        if pos == default_pos {
+            if let Some((fallback_pos, fallback_dir, _)) = fallback {
+                pos = fallback_pos;
+                dir = fallback_dir;
+            }
         }
         self.reflex_last_dir = Some(dir);
 
@@ -281,15 +363,25 @@ impl ExerciseState {
     }
 
     pub(super) fn spawn_ad_target(&mut self) {
-        let mut x = self.rng.range(-4.0, 4.0);
-        if let Some(existing) = self.targets.first() {
-            if (x - existing.pos.x).abs() < 1.3 {
-                x = if existing.pos.x > 0.0 { -2.6 } else { 2.6 };
+        // Rejection sample so the new target never lands on top of the other
+        // living target nor on the spot the player just shot. The previous
+        // version only checked the first target's x, so killing the second one
+        // could respawn exactly where it stood.
+        let mut best: Option<(Vec3, f32)> = None; // pos, clearance
+        for _ in 0..24 {
+            let pos = Vec3::new(self.rng.range(-4.0, 4.0), self.rng.range(1.35, 2.15), -13.0);
+            let clearance = self.spawn_clearance(pos);
+            if clearance >= AD_MIN_SEPARATION {
+                best = Some((pos, clearance));
+                break;
+            }
+            if best.is_none_or(|b| clearance > b.1) {
+                best = Some((pos, clearance));
             }
         }
-        let y = self.rng.range(1.35, 2.15);
+        let pos = best.map_or_else(|| Vec3::new(2.6, 1.75, -13.0), |b| b.0);
         self.targets.push(Target {
-            pos: Vec3::new(x, y, -13.0),
+            pos,
             vel: Vec3::ZERO,
             radius: 0.33,
             age: 0.0,
@@ -315,6 +407,7 @@ impl ExerciseState {
         let sign = if self.peek_side_right { 1.0 } else { -1.0 };
         // Safe fallback: the farthest lane is hidden from the whole reset box.
         let mut chosen = Vec3::new(sign * PEEK_TARGET_X_MIN, PLAYER_EYE_HEIGHT, PEEK_MIN_Z);
+        let mut chosen_separation = f32::MAX;
         // Rejection sample a lane that stays hidden even at the back edge of
         // the player's movement box. A target hidden from the center but
         // visible from the hide threshold would hand out a free pre-aim.
@@ -331,11 +424,24 @@ impl ExerciseState {
                 let hide_eye = Vec3::new(*hx, PLAYER_EYE_HEIGHT, 1.0);
                 !has_line_of_sight(hide_eye, pos, &self.walls)
             });
-            if hidden {
+            if !hidden {
+                continue;
+            }
+            // Peeking respawns are reset-gated, so the `last_cleared` guard has
+            // already expired: compare against the previous enemy directly.
+            let separation = self
+                .peek_last_pos
+                .map_or(f32::MAX, |last| (pos - last).length());
+            if separation >= PEEK_MIN_RESPAWN_DIST {
                 chosen = pos;
                 break;
             }
+            if separation < chosen_separation {
+                chosen_separation = separation;
+                chosen = pos;
+            }
         }
+        self.peek_last_pos = Some(chosen);
 
         // 40% of enemies strafe slightly inward and back, so the crosshair has
         // to micro-adjust instead of sitting on a fixed pixel.
@@ -374,9 +480,17 @@ impl ExerciseState {
     /// Angle Hold: spawns the next enemy hidden behind one of the cover panels.
     /// It stays invisible until the update loop slides it into the gap.
     pub(super) fn spawn_hold_target(&mut self) {
-        // Pure coin flip: no forced alternation, so the entry side (and the
-        // direction of the crossing) cannot be predicted.
-        self.hold_side_right = self.rng.next_f32() < 0.5;
+        // Coin flip: the entry side (and the direction of the crossing) cannot
+        // be predicted. Only a third consecutive entry from the same corner is
+        // vetoed, so the gap never feels like it has a fixed weak side.
+        let force_flip = self.hold_same_side_count >= 1;
+        let flip = force_flip || self.rng.next_f32() < 0.5;
+        if flip {
+            self.hold_side_right = !self.hold_side_right;
+            self.hold_same_side_count = 0;
+        } else {
+            self.hold_same_side_count = self.hold_same_side_count.saturating_add(1);
+        }
 
         let sign = if self.hold_side_right { 1.0 } else { -1.0 };
         let radius = self

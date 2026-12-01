@@ -1145,3 +1145,197 @@ fn hold_entry_sides_are_random_not_alternating() {
         "sides always alternate instead of repeating randomly: {sides:?}"
     );
 }
+
+fn positions_match(a: Vec3, b: Vec3) -> bool {
+    (a - b).length() < 1e-4
+}
+
+#[test]
+fn grid_modes_never_respawn_in_the_cleared_slot() {
+    // The reported bug: shoot a target and the replacement pops up on the very
+    // same slot, so the hit reads as "it is still there".
+    for (mode, slots) in [
+        (ExerciseMode::AimGrid3x3, 9usize),
+        (ExerciseMode::AimGrid, 12),
+        (ExerciseMode::AimMicro, 12),
+    ] {
+        let mut state = ExerciseState::new(71);
+        state.setup_mode(mode, true);
+        state.start_session();
+        let physics = test_physics();
+        let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+
+        for shot in 0..150 {
+            assert_eq!(state.targets.len(), 3, "{mode:?} lost its population");
+            let before: Vec<usize> = state.targets.iter().filter_map(|t| t.grid_slot).collect();
+            let target = state.targets[shot % 3].clone();
+            let aim = (target.pos - eye).normalize();
+            let events = state.step(1.0 / 60.0, eye, aim, &physics, true, true);
+            assert!(events.hit, "{mode:?} shot {shot} did not connect");
+
+            let after: Vec<usize> = state.targets.iter().filter_map(|t| t.grid_slot).collect();
+            assert_eq!(after.len(), 3, "{mode:?} lost a target on respawn");
+
+            let removed: Vec<usize> = before
+                .iter()
+                .copied()
+                .filter(|slot| !after.contains(slot))
+                .collect();
+            let added: Vec<usize> = after
+                .iter()
+                .copied()
+                .filter(|slot| !before.contains(slot))
+                .collect();
+            assert_eq!(removed.len(), 1, "{mode:?} dropped {removed:?}");
+            assert_eq!(added.len(), 1, "{mode:?} added {added:?}");
+            assert_ne!(
+                added[0], removed[0],
+                "{mode:?} respawned on the slot that was just cleared"
+            );
+            assert!(added[0] < slots);
+
+            let mut unique = after.clone();
+            unique.sort_unstable();
+            unique.dedup();
+            assert_eq!(unique.len(), 3, "{mode:?} stacked two targets on a slot");
+        }
+    }
+}
+
+#[test]
+fn ad_strafe_respawns_clear_of_the_cleared_target() {
+    let mut state = ExerciseState::new(73);
+    state.setup_mode(ExerciseMode::AdStrafe, true);
+    state.start_session();
+    let physics = test_physics();
+    let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+
+    for shot in 0..90 {
+        assert_eq!(state.targets.len(), 2);
+        let before: Vec<Vec3> = state.targets.iter().map(|t| t.pos).collect();
+        let target = state.targets[shot % 2].clone();
+        let aim = (target.pos - eye).normalize();
+        let events = state.step(1.0 / 60.0, eye, aim, &physics, true, true);
+        assert!(events.hit, "Ad Strafe shot {shot} did not connect");
+
+        let after: Vec<Vec3> = state.targets.iter().map(|t| t.pos).collect();
+        let removed: Vec<Vec3> = before
+            .iter()
+            .copied()
+            .filter(|p| !after.iter().any(|q| positions_match(*p, *q)))
+            .collect();
+        let added: Vec<Vec3> = after
+            .iter()
+            .copied()
+            .filter(|p| !before.iter().any(|q| positions_match(*p, *q)))
+            .collect();
+        assert_eq!(removed.len(), 1);
+        assert_eq!(added.len(), 1);
+
+        let gap = (added[0] - removed[0]).length();
+        assert!(
+            gap >= AD_MIN_SEPARATION - 1e-3,
+            "respawn landed {gap:.2} m from the cleared target"
+        );
+        for pos in after.iter().filter(|p| !positions_match(**p, added[0])) {
+            assert!(
+                (added[0] - *pos).length() >= AD_MIN_SEPARATION - 1e-3,
+                "the two Ad Strafe targets stacked"
+            );
+        }
+    }
+}
+
+#[test]
+fn variety_respawns_do_not_stack_on_the_cleared_target() {
+    let mut state = ExerciseState::new(79);
+    state.setup_mode(ExerciseMode::Variety, true);
+    state.start_session();
+    let physics = test_physics();
+    let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+
+    let mut sample = Vec::new();
+    for shot in 0..200 {
+        let before: Vec<Target> = state.targets.clone();
+        let target = state.targets[shot % state.targets.len()].clone();
+        let aim = (target.pos - eye).normalize();
+        let events = state.step(1.0 / 60.0, eye, aim, &physics, true, true);
+        assert!(events.hit, "Variety shot {shot} did not connect");
+
+        let removed: Vec<&Target> = before
+            .iter()
+            .filter(|t| !state.targets.iter().any(|n| positions_match(n.pos, t.pos)))
+            .collect();
+        let added: Vec<&Target> = state
+            .targets
+            .iter()
+            .filter(|n| !before.iter().any(|t| positions_match(t.pos, n.pos)))
+            .collect();
+        assert_eq!(removed.len(), 1);
+        assert!(!added.is_empty(), "Variety must refill after a hit");
+
+        let cleared = removed[0];
+        let cleared_dir = (cleared.pos - eye).normalize();
+        let cleared_angle = (cleared.radius / (cleared.pos - eye).length()).atan();
+        for fresh in &added {
+            let fresh_dir = (fresh.pos - eye).normalize();
+            let separation = cleared_dir.dot(fresh_dir).clamp(-1.0, 1.0).acos();
+            let fresh_angle = (fresh.radius / (fresh.pos - eye).length()).atan();
+            sample.push(separation >= cleared_angle + fresh_angle);
+        }
+    }
+
+    let clean = sample.iter().filter(|ok| **ok).count();
+    assert!(
+        clean * 100 >= sample.len() * 98,
+        "only {clean}/{} respawns stayed clear of the cleared target",
+        sample.len()
+    );
+}
+
+#[test]
+fn peeking_respawns_move_away_from_the_previous_spot() {
+    let mut state = ExerciseState::new(83);
+    state.setup_mode(ExerciseMode::Peeking, true);
+
+    let mut prev: Option<Vec3> = None;
+    let mut moved = 0;
+    let mut samples = 0;
+    for _ in 0..80 {
+        state.targets.clear();
+        state.spawn_peek_target();
+        let pos = state.targets.last().expect("spawn must add a target").pos;
+        if let Some(last) = prev {
+            samples += 1;
+            if (pos - last).length() + 1e-3 >= PEEK_MIN_RESPAWN_DIST {
+                moved += 1;
+            }
+        }
+        prev = Some(pos);
+    }
+
+    assert!(
+        moved * 100 >= samples * 95,
+        "Peeking kept respawning in the same spot: {moved}/{samples}"
+    );
+}
+
+#[test]
+fn hold_never_takes_the_same_entry_side_three_times() {
+    let mut state = ExerciseState::new(89);
+    state.setup_mode(ExerciseMode::Hold, true);
+
+    let mut sides = Vec::new();
+    for _ in 0..120 {
+        state.targets.clear();
+        state.spawn_hold_target();
+        sides.push(state.hold_side_right);
+    }
+
+    assert!(
+        sides.windows(3).all(|w| !(w[0] == w[1] && w[1] == w[2])),
+        "the same corner fed three entries in a row"
+    );
+    assert!(sides.iter().any(|right| *right));
+    assert!(sides.iter().any(|right| !*right));
+}

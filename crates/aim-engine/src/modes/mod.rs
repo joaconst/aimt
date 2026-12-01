@@ -86,6 +86,14 @@ const PEEK_TARGET_RADIUS_MIN: f32 = 0.24;
 const PEEK_TARGET_RADIUS_MAX: f32 = 0.30;
 const PEEK_DRIFT_MIN: f32 = 0.2;
 const PEEK_DRIFT_MAX: f32 = 0.4;
+/// A replacement enemy must appear at least this far (in meters) from the spot
+/// where the previous one was waiting, so re-peeking a lane never reveals the
+/// enemy standing on the exact same pixel.
+const PEEK_MIN_RESPAWN_DIST: f32 = 1.2;
+
+/// Ad Strafe: the two targets must stay clearly apart in the plane, including
+/// the one that was just destroyed.
+const AD_MIN_SEPARATION: f32 = 1.5;
 
 /// Angle Hold: the player stays still and holds a narrow gap. Enemies wait
 /// hidden behind one of the two cover panels, cross the gap from side to side
@@ -202,6 +210,20 @@ pub struct ImpactMarker {
     pub pos: Vec3,
     pub ttl: f32,
 }
+
+/// Where the last target destroyed by the player was standing. Spawns consult
+/// it so the replacement never pops up on the exact spot that was just shot:
+/// with identical targets that reads as "the hit did not register".
+#[derive(Debug, Clone, Copy)]
+pub struct ClearedTarget {
+    pub pos: Vec3,
+    pub radius: f32,
+    pub at: f32,
+}
+
+/// How long a cleared position blocks new spawns. Long enough to cover the
+/// immediate replacement, short enough to not distort later timer spawns.
+const CLEARED_GUARD: f32 = 0.75;
 
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct FrameEvents {
@@ -321,6 +343,8 @@ pub struct ExerciseState {
     pub walls: Vec<Aabb>,
     pub impacts: Vec<ImpactMarker>,
     pub rng: XorShift64,
+    /// Position of the last target destroyed by a hit (see `ClearedTarget`).
+    last_cleared: Option<ClearedTarget>,
 
     pub score: i32,
     pub hits: u32,
@@ -341,6 +365,8 @@ pub struct ExerciseState {
     tracking_score_acc: f32,
     peek_side_right: bool,
     peek_same_side_count: u8,
+    /// Where the previous Peeking enemy waited, so the next one moves.
+    peek_last_pos: Option<Vec3>,
     peek_cooldown: f32,
     peek_target_home_x: f32,
     peek_window: f32,
@@ -357,6 +383,7 @@ pub struct ExerciseState {
     hold_hide_delay: f32,
     hold_cooldown: f32,
     hold_side_right: bool,
+    hold_same_side_count: u8,
     hold_window: f32,
 }
 
@@ -375,6 +402,7 @@ impl ExerciseState {
             walls: Vec::new(),
             impacts: Vec::new(),
             rng: XorShift64::new(seed),
+            last_cleared: None,
             score: 0,
             hits: 0,
             shots: 0,
@@ -393,6 +421,7 @@ impl ExerciseState {
             tracking_score_acc: 0.0,
             peek_side_right: true,
             peek_same_side_count: 0,
+            peek_last_pos: None,
             peek_cooldown: 0.0,
             peek_target_home_x: 0.0,
             peek_window: PEEK_WINDOW_BASE,
@@ -409,6 +438,7 @@ impl ExerciseState {
             hold_hide_delay: 0.0,
             hold_cooldown: 0.0,
             hold_side_right: true,
+            hold_same_side_count: 0,
             hold_window: HOLD_WINDOW_BASE,
         };
         s.setup_mode(ExerciseMode::AimGrid, true);
@@ -439,6 +469,7 @@ impl ExerciseState {
         self.targets.clear();
         self.walls.clear();
         self.impacts.clear();
+        self.last_cleared = None;
         self.score = 0;
         self.hits = 0;
         self.shots = 0;
@@ -457,6 +488,7 @@ impl ExerciseState {
         self.tracking_score_acc = 0.0;
         self.peek_side_right = true;
         self.peek_same_side_count = 0;
+        self.peek_last_pos = None;
         self.peek_cooldown = 0.0;
         self.peek_target_home_x = 0.0;
         self.peek_window = PEEK_WINDOW_BASE;
@@ -473,6 +505,7 @@ impl ExerciseState {
         self.hold_hide_delay = 0.0;
         self.hold_cooldown = 0.0;
         self.hold_side_right = true;
+        self.hold_same_side_count = 0;
         self.hold_window = HOLD_WINDOW_BASE;
 
         self.build_arena_geometry();
