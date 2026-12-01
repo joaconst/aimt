@@ -12,6 +12,13 @@ export class AimEngine {
         wasm.__wbg_aimengine_free(ptr, 0);
     }
     /**
+     * @returns {number}
+     */
+    get_duration() {
+        const ret = wasm.aimengine_get_duration(this.__wbg_ptr);
+        return ret;
+    }
+    /**
      * @returns {any}
      */
     get_hud_state() {
@@ -64,6 +71,13 @@ export class AimEngine {
      */
     set_counter_strafe(enabled) {
         wasm.aimengine_set_counter_strafe(this.__wbg_ptr, enabled);
+    }
+    /**
+     * Sets the round length in seconds (clamped by the engine).
+     * @param {number} seconds
+     */
+    set_duration(seconds) {
+        wasm.aimengine_set_duration(this.__wbg_ptr, seconds);
     }
     /**
      * @param {string} mode_id

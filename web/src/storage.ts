@@ -8,6 +8,29 @@ const STORAGE_SENS = "aimt_valorant_sens";
 const STORAGE_BESTS = "aimt_best_scores";
 const STORAGE_LAST = "aimt_last_sessions";
 const STORAGE_CH = "aimt_crosshair";
+const STORAGE_DURATION = "aimt_session_duration";
+
+/** Round lengths offered by the menu. */
+export const SESSION_DURATIONS = [30, 60] as const;
+export type SessionDuration = (typeof SESSION_DURATIONS)[number];
+
+export function loadDuration(): SessionDuration {
+  const value = Number(localStorage.getItem(STORAGE_DURATION));
+  return value === 30 ? 30 : 60;
+}
+
+export function saveDuration(value: SessionDuration): void {
+  localStorage.setItem(STORAGE_DURATION, String(value));
+}
+
+/**
+ * Storage key for a mode at a given duration. 60 s keeps the original mode
+ * key so records saved before the selector existed remain valid.
+ */
+export function sessionKey(mode: string, duration: number): string {
+  const seconds = Math.round(duration);
+  return seconds === 60 ? mode : `${mode}@${seconds}`;
+}
 
 export function loadSensitivity(): number | null {
   const value = Number(localStorage.getItem(STORAGE_SENS));
@@ -26,10 +49,11 @@ export function loadBests(): Record<string, number> {
   }
 }
 
-export function saveBest(mode: string, score: number): void {
+export function saveBest(mode: string, score: number, duration = 60): void {
   const bests = loadBests();
-  if (score > (bests[mode] ?? 0)) {
-    bests[mode] = score;
+  const key = sessionKey(mode, duration);
+  if (score > (bests[key] ?? 0)) {
+    bests[key] = score;
     localStorage.setItem(STORAGE_BESTS, JSON.stringify(bests));
   }
 }
@@ -53,9 +77,9 @@ export function loadLastSessions(): Record<string, SessionStats> {
   }
 }
 
-export function saveLastSession(mode: string, stats: SessionStats): void {
+export function saveLastSession(mode: string, stats: SessionStats, duration = 60): void {
   const all = loadLastSessions();
-  all[mode] = stats;
+  all[sessionKey(mode, duration)] = stats;
   try {
     localStorage.setItem(STORAGE_LAST, JSON.stringify(all));
   } catch {

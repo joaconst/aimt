@@ -1,5 +1,6 @@
 import { loadHistory, type HistoryEntry } from "./history";
 import { extraStat, hitsFormat, hitsLabel } from "./session-stats";
+import { sessionKey } from "./storage";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -32,8 +33,8 @@ export interface ProgressPanelOptions {
 }
 
 export interface ProgressPanel {
-  /** Loads the mode history and paints the chart. */
-  render(mode: string): void;
+  /** Loads the mode history for a round length and paints the chart. */
+  render(mode: string, duration?: number): void;
 }
 
 function metricsFor(mode: string): ProgressMetric[] {
@@ -377,9 +378,9 @@ export function createProgressPanel(
   resizeObserver.observe(chartEl);
 
   return {
-    render(nextMode: string): void {
+    render(nextMode: string, duration = 60): void {
       mode = nextMode;
-      entries = loadHistory(mode);
+      entries = loadHistory(sessionKey(mode, duration));
       const metrics = metricsFor(mode);
       if (!metrics.some((metric) => metric.id === metricId)) metricId = "score";
       buildTabs(metrics);

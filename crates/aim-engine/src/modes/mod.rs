@@ -226,6 +226,8 @@ pub struct HudSnapshot {
     pub mode: String,
     pub active: bool,
     pub finished: bool,
+    /// Configured round length in seconds.
+    pub duration: f32,
     pub time_remaining: f32,
     pub score: i32,
     pub hits: u32,
@@ -417,6 +419,15 @@ impl ExerciseState {
         self.mode = mode;
         self.counter_strafe_enabled = counter_strafe_enabled;
         self.reset_session();
+    }
+
+    /// Changes the round length. Existing progress is kept, so callers should
+    /// only apply this while a round is idle or before starting the next one.
+    pub fn set_duration(&mut self, seconds: f32) {
+        self.duration = seconds.clamp(5.0, 600.0);
+        if self.elapsed > self.duration {
+            self.elapsed = self.duration;
+        }
     }
 
     pub fn reset_session(&mut self) {
@@ -612,6 +623,7 @@ impl ExerciseState {
             mode: self.mode.as_str().to_string(),
             active: self.active,
             finished: self.finished,
+            duration: self.duration,
             time_remaining: (self.duration - self.elapsed).max(0.0),
             score: self.score,
             hits: self.hits,

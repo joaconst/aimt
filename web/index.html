@@ -103,16 +103,40 @@
               <h1>AIMT</h1>
             </div>
 
-            <div class="sens-control">
-              <label for="sens-input">Sensibilidad</label>
-              <input
-                id="sens-input"
-                type="number"
-                value="1.00"
-                min="0.01"
-                max="10.00"
-                step="0.01"
-              />
+            <div class="menu-header-controls">
+              <div class="sens-control">
+                <label for="sens-input">Sensibilidad</label>
+                <input
+                  id="sens-input"
+                  type="number"
+                  value="1.00"
+                  min="0.01"
+                  max="10.00"
+                  step="0.01"
+                />
+              </div>
+
+              <div class="duration-control" role="group" aria-label="Duración de la sesión">
+                <span class="duration-label">Duración</span>
+                <div class="duration-switch">
+                  <button
+                    type="button"
+                    class="duration-option"
+                    data-duration="30"
+                    aria-pressed="false"
+                  >
+                    30s
+                  </button>
+                  <button
+                    type="button"
+                    class="duration-option active"
+                    data-duration="60"
+                    aria-pressed="true"
+                  >
+                    60s
+                  </button>
+                </div>
+              </div>
             </div>
           </header>
 
@@ -515,7 +539,7 @@
             aria-label="Progreso del modo"
           ></section>
           <p class="summary-compare-note">
-            Deltas comparados con tu última sesión de este modo.
+            Deltas comparados con tu última sesión de este modo y duración.
           </p>
           <div class="actions">
             <button id="sum-retry" class="btn-primary">Reintentar</button>

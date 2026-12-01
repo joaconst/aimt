@@ -192,6 +192,38 @@ fn timer_score_and_accuracy_wait_for_first_hit() {
 }
 
 #[test]
+fn session_duration_is_configurable() {
+    let mut state = ExerciseState::new(44);
+    state.setup_mode(ExerciseMode::AimGrid, true);
+    state.set_duration(30.0);
+    state.start_session();
+
+    let physics = test_physics();
+    let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+    let target = state.targets[0].clone();
+    let aim_dir = (target.pos - eye).normalize();
+    let events = state.step(1.0 / 60.0, eye, aim_dir, &physics, true, true);
+    assert!(events.hit);
+
+    let hud = state.snapshot(&physics);
+    assert_eq!(hud.duration, 30.0);
+    assert!(hud.time_remaining <= 30.0);
+
+    // Crossing the configured length finishes the round.
+    let events = state.step(30.0, eye, Vec3::NEG_Z, &physics, false, false);
+    assert!(events.session_finished);
+    let hud = state.snapshot(&physics);
+    assert!(hud.finished);
+    assert_eq!(hud.time_remaining, 0.0);
+
+    // Values outside the safe range are clamped.
+    state.set_duration(1.0);
+    assert_eq!(state.duration, 5.0);
+    state.set_duration(9999.0);
+    assert_eq!(state.duration, 600.0);
+}
+
+#[test]
 fn reflex_hit_records_reaction_time() {
     let mut state = ExerciseState::new(13);
     state.setup_mode(ExerciseMode::Reflex, true);

@@ -10,10 +10,11 @@ El motor corre íntegramente en Rust (`wasm32-unknown-unknown`): cámara, físic
 - **FOV Valorant**: 103° horizontal en 16:9 → 70.5328° vertical, constante para cualquier aspect ratio (Hor+).
 - **Raw input** con `requestPointerLock({ unadjustedMovement: true })`, `getCoalescedEvents()` y filtro del primer delta al bloquear.
 - **11 modos de entrenamiento**: Gridshot, Gridshot 3×3 compacto, Headhunter, Variety, Grow, Micro-Flick, Tracking, Reflejos, A-D Strafe, Peeking como duelo de peek con vidas y oclusión real de cobertura, y Angle Hold como drill de mantener una rendija angosta con enemigos que la cruzan de lado a lado desde lados y tiempos aleatorios.
-- **Cronómetro desde el primer impacto**: tiempo, puntos y precisión quedan en cero hasta acertar el primer objetivo. Los fallos previos dan feedback pero no cuentan; el timer de 60 s tampoco arranca.
+- **Duración configurable**: elegís 30 s o 60 s desde el header del menú. La preferencia queda guardada y cada duración mantiene sus propios récords, historial y gráfico de progreso.
+- **Cronómetro desde el primer impacto**: tiempo, puntos y precisión quedan en cero hasta acertar el primer objetivo. Los fallos previos dan feedback pero no cuentan; el timer de la ronda tampoco arranca.
 - **Counter-Strafe**: siempre activo; deadzone de precisión al 28% de la velocidad máxima, dispersión por movimiento y HUD de velocidad.
-- **HUD en tiempo real** y **resumen por ronda con deltas** porcentuales contra la sesión anterior de ese modo, badge de `NUEVO RÉCORD`, mejores marcas en `localStorage` y **editor de mira compatible con Valorant** (import/export de códigos y solo ajustes que existen en el juego).
-- **Gráfico de progreso por modo**: al terminar cada ronda el resumen muestra la evolución de puntos, precisión, aciertos y la stat propia del modo (reacción, deadzone, racha o tracking), con lectura al pasar el mouse. Desde el menú se puede abrir el mismo gráfico con **Ver progreso** para el ejercicio seleccionado. Guarda las últimas 40 sesiones de cada modo.
+- **HUD en tiempo real** y **resumen por ronda con deltas** porcentuales contra la sesión anterior de ese modo y duración, badge de `NUEVO RÉCORD`, mejores marcas en `localStorage` (separadas por duración) y **editor de mira compatible con Valorant** (import/export de códigos y solo ajustes que existen en el juego).
+- **Gráfico de progreso por modo**: al terminar cada ronda el resumen muestra la evolución de puntos, precisión, aciertos y la stat propia del modo (reacción, deadzone, racha o tracking), con lectura al pasar el mouse. Desde el menú se puede abrir el mismo gráfico con **Ver progreso** para el ejercicio seleccionado. Guarda las últimas 40 sesiones de cada modo y duración.
 - **Arena nocturna teal** con cielo abierto sobre el muro trasero: fondo 100% procedural, sin texturas externas.
 - **Audio procedural** (Web Audio API): disparo, impacto, fallo y penalización por movimiento. Los impactos son solo sonido: no hay punto azul de hit.
 
@@ -90,7 +91,7 @@ cargo test
 cargo check --target wasm32-unknown-unknown
 ```
 
-Los tests cubren la cámara 1:1 (360°, clamp de pitch, FOV vertical), raycast rayo-esfera/rayo-AABB, oclusión de cobertura, física de counter-strafe, scoring de los modos, spawns aleatorios con separación mínima en Reflejos, altura de cabeza y no-repetición del Headhunter, layout, tamaño aparente y despeje del piso del 3×3, cap y respawn de Variety sin solapamiento en pantalla, rango vertical de Variety sin atravesar el piso, crecimiento/cap/puntos de Grow, ausencia de marcador visual en impactos, TTL de reflejos, y en Peeking: spawn oculto en todo el box de reset, exposición tras un peek corto, deriva sin exponerse, pausa del reloj al cubrirse, coste de vida al expirar, fin de sesión a las 3 vidas, gating de spawn, bonus por peek ajustado y anti-repetición de lados. En Angle Hold cubre el spawn oculto detrás del cover, el disparo bloqueado por la pared, el cruce visible de lado a lado, el registro de reacción, la penalización por completar el cruce sin disparo y el respawn, los lados de entrada aleatorios y la aparición sin cue de audio. También cubre que Variety y Grow nunca spawnean detrás de la geometría del fondo y que mantienen la arena poblada bajo fuego sostenido, y la independencia del score de tracking respecto del refresh rate.
+Los tests cubren la cámara 1:1 (360°, clamp de pitch, FOV vertical), raycast rayo-esfera/rayo-AABB, oclusión de cobertura, física de counter-strafe, scoring de los modos, spawns aleatorios con separación mínima en Reflejos, altura de cabeza y no-repetición del Headhunter, layout, tamaño aparente y despeje del piso del 3×3, cap y respawn de Variety sin solapamiento en pantalla, rango vertical de Variety sin atravesar el piso, crecimiento/cap/puntos de Grow, ausencia de marcador visual en impactos, TTL de reflejos, y en Peeking: spawn oculto en todo el box de reset, exposición tras un peek corto, deriva sin exponerse, pausa del reloj al cubrirse, coste de vida al expirar, fin de sesión a las 3 vidas, gating de spawn, bonus por peek ajustado y anti-repetición de lados. En Angle Hold cubre el spawn oculto detrás del cover, el disparo bloqueado por la pared, el cruce visible de lado a lado, el registro de reacción, la penalización por completar el cruce sin disparo y el respawn, los lados de entrada aleatorios y la aparición sin cue de audio. También cubre que Variety y Grow nunca spawnean detrás de la geometría del fondo y que mantienen la arena poblada bajo fuego sostenido, la independencia del score de tracking respecto del refresh rate, y que la duración configurable termina la ronda en el tiempo elegido y se clampa a un rango seguro.
 
 ## Controles
 
@@ -118,7 +119,7 @@ Los tests cubren la cámara 1:1 (360°, clamp de pitch, FOV vertical), raycast r
 | **Reflejos** | Un objetivo a la vez en posición aleatoria; TTL 0.75 s y bonus por reacción rápida | Reacción promedio (ms), precisión |
 | **A-D // Strafe** | Disparar en movimiento frenando con counter-strafe | % de tiros en deadzone, precisión |
 | **Peeking // Peek Duel** | Duelo con 3 vidas: el enemigo espera oculto y solo aparece cuando te asomás. Tenés 0.72 s (baja a 0.50 s con cada kill) para frenar y disparar; si expira mientras estás expuesto, te dispara. El siguiente enemigo solo aparece cuando volvés detrás de la pared | Exposición promedio (ms), bonus por peek ajustado y disparo frenado, duelos ganados, precisión |
-| **Angle Hold // Hold** | Mantenés una rendija angosta (~70 px a 1080p): el enemigo espera oculto detrás de una de dos coberturas, entra desde un lado aleatorio sin aviso sonoro y cruza de lado a lado. Tenés 0.40 s (baja con cada acierto hasta 0.22 s) para dispararle antes de que llegue a la esquina opuesta; si completa el cruce, cuenta como fallo y resta puntos. Sin movimiento ni vidas, 60 s | Reacción promedio (ms), apariciones, resueltas y fallos |
+| **Angle Hold // Hold** | Mantenés una rendija angosta (~70 px a 1080p): el enemigo espera oculto detrás de una de dos coberturas, entra desde un lado aleatorio sin aviso sonoro y cruza de lado a lado. Tenés 0.40 s (baja con cada acierto hasta 0.22 s) para dispararle antes de que llegue a la esquina opuesta; si completa el cruce, cuenta como fallo y resta puntos. Sin movimiento ni vidas; la duración la elegís en el menú | Reacción promedio (ms), apariciones, resueltas y fallos |
 
 ## Sensibilidad
 
@@ -196,8 +197,8 @@ aimt/
 
 ## Notas
 
-- El cronómetro y las estadísticas arrancan con el primer impacto: antes de eso podés disparar sin penalización y el reloj sigue en 60.0 s.
-- El resumen compara cada métrica contra la última sesión guardada de ese modo; la primera vez muestra `—` y el badge `NUEVO RÉCORD` aparece solo si superás tu mejor marca.
+- El cronómetro y las estadísticas arrancan con el primer impacto: antes de eso podés disparar sin penalización y el reloj sigue en la duración elegida.
+- El resumen compara cada métrica contra la última sesión guardada de ese modo y duración; la primera vez muestra `-` y el badge `NUEVO RÉCORD` aparece solo si superás tu mejor marca de esa duración.
 - `docs/ROADMAP.md` concentra el backlog de polish; `docs/implementation_plan.md` y `docs/implementation_view_plan.md` son las notas de diseño originales.
 - El gráfico de progreso guarda las últimas 40 sesiones de cada modo en `localStorage` (`aimt_history`); no sale del navegador.
 - `web/src/wasm/` es generado por `wasm-pack` y se versiona para que Vercel no necesite Rust; después de tocar el motor hay que regenerarlo con `npm run wasm` y commitearlo.

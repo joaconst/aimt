@@ -9,9 +9,16 @@ import { byId } from "./dom";
 import { createHudController } from "./hud";
 import { createMenuSync, setupMenuTabs } from "./menu";
 import { createProgressPanel } from "./progress";
-import { loadCrosshair, loadSensitivity, saveSensitivity } from "./storage";
+import {
+  loadCrosshair,
+  loadDuration,
+  loadSensitivity,
+  saveDuration,
+  saveSensitivity,
+  type SessionDuration,
+} from "./storage";
 import { renderSummary } from "./summary";
-import type { TickResult } from "./types";
+import type { HudSnapshot, TickResult } from "./types";
 
 async function bootstrap(): Promise<void> {
   await init();
@@ -39,6 +46,29 @@ async function bootstrap(): Promise<void> {
   const modeCards = Array.from(document.querySelectorAll<HTMLButtonElement>(".mode-card"));
   const playBtn = byId<HTMLButtonElement>("play-btn");
   const resetBtn = byId<HTMLButtonElement>("reset-btn");
+  const durationButtons = Array.from(
+    document.querySelectorAll<HTMLButtonElement>(".duration-option")
+  );
+
+  let sessionDuration: SessionDuration = loadDuration();
+
+  function updateDurationUI(): void {
+    for (const btn of durationButtons) {
+      const active = Number(btn.dataset.duration) === sessionDuration;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    }
+  }
+
+  function isRoundActive(): boolean {
+    const hud = engine.get_hud_state() as HudSnapshot;
+    return hud.active && !hud.finished;
+  }
+
+  /** Applies the chosen length without touching a round that is already live. */
+  function syncDuration(): void {
+    if (!isRoundActive()) engine.set_duration(sessionDuration);
+  }
 
   const savedSens = loadSensitivity();
   if (savedSens !== null) {
@@ -49,7 +79,9 @@ async function bootstrap(): Promise<void> {
     engine.set_sensitivity(1.0);
   }
 
-  refreshBestBadges();
+  updateDurationUI();
+  engine.set_duration(sessionDuration);
+  refreshBestBadges(sessionDuration);
 
   function resizeCanvas(): void {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -75,7 +107,7 @@ async function bootstrap(): Promise<void> {
   let progressOpen = false;
 
   function refreshModeProgress(): void {
-    if (progressOpen) modeProgress.render(currentMode);
+    if (progressOpen) modeProgress.render(currentMode, sessionDuration);
   }
 
   function setProgressOpen(open: boolean): void {
@@ -83,7 +115,7 @@ async function bootstrap(): Promise<void> {
     modeProgressEl.classList.toggle("hidden", !open);
     progressToggle.textContent = open ? "Ocultar progreso" : "Ver progreso";
     progressToggle.setAttribute("aria-expanded", String(open));
-    if (open) modeProgress.render(currentMode);
+    if (open) modeProgress.render(currentMode, sessionDuration);
   }
 
   progressToggle.addEventListener("click", () => setProgressOpen(!progressOpen));
@@ -96,6 +128,8 @@ async function bootstrap(): Promise<void> {
         summaryModal.classList.add("hidden");
         hudEl.classList.remove("hidden");
         lockHintEl.classList.remove("hidden");
+        const hud = engine.get_hud_state() as HudSnapshot;
+        if (!hud.active || hud.finished) engine.set_duration(sessionDuration);
         engine.start_session();
       } else {
         hudEl.classList.add("hidden");
@@ -112,6 +146,7 @@ async function bootstrap(): Promise<void> {
     },
     () => {
       engine.reset_session();
+      engine.set_duration(sessionDuration);
       engine.start_session();
     }
   );
@@ -125,12 +160,26 @@ async function bootstrap(): Promise<void> {
     }
   });
 
+  for (const btn of durationButtons) {
+    btn.addEventListener("click", () => {
+      const next = Number(btn.dataset.duration);
+      if (next !== 30 && next !== 60) return;
+      sessionDuration = next;
+      saveDuration(next);
+      updateDurationUI();
+      syncDuration();
+      refreshBestBadges(next);
+      refreshModeProgress();
+    });
+  }
+
   for (const card of modeCards) {
     card.addEventListener("click", () => {
       modeCards.forEach((c) => c.classList.remove("active"));
       card.classList.add("active");
       currentMode = card.dataset.mode || "aim_grid";
       engine.set_mode(currentMode, true);
+      engine.set_duration(sessionDuration);
       engine.render_idle();
       syncMenuState();
       refreshModeProgress();
@@ -145,6 +194,7 @@ async function bootstrap(): Promise<void> {
 
   resetBtn.addEventListener("click", () => {
     engine.reset_session();
+    engine.set_duration(sessionDuration);
     engine.render_idle();
     syncMenuState();
   });
@@ -152,6 +202,7 @@ async function bootstrap(): Promise<void> {
   document.getElementById("sum-retry")!.addEventListener("click", () => {
     summaryModal.classList.add("hidden");
     engine.reset_session();
+    engine.set_duration(sessionDuration);
     void input.requestLock();
   });
 
@@ -159,6 +210,7 @@ async function bootstrap(): Promise<void> {
     summaryModal.classList.add("hidden");
     menuOverlay.classList.remove("hidden");
     engine.reset_session();
+    engine.set_duration(sessionDuration);
     engine.render_idle();
     syncMenuState();
     refreshModeProgress();
@@ -205,7 +257,7 @@ async function bootstrap(): Promise<void> {
 
       if (res.events.session_finished) {
         input.exitLock();
-        renderSummary(res.hud);
+        renderSummary(res.hud, sessionDuration);
       }
     } else {
       engine.render_idle();

@@ -4,6 +4,7 @@
 export class AimEngine {
     free(): void;
     [Symbol.dispose](): void;
+    get_duration(): number;
     get_hud_state(): any;
     get_sensitivity(): number;
     /**
@@ -17,6 +18,10 @@ export class AimEngine {
     reset_session(): void;
     resize(width: number, height: number): void;
     set_counter_strafe(enabled: boolean): void;
+    /**
+     * Sets the round length in seconds (clamped by the engine).
+     */
+    set_duration(seconds: number): void;
     set_mode(mode_id: string, counter_strafe_enabled: boolean): void;
     /**
      * Updates Valorant sensitivity directly without arbitrary scaling factors.
@@ -35,6 +40,7 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_aimengine_free: (a: number, b: number) => void;
+    readonly aimengine_get_duration: (a: number) => number;
     readonly aimengine_get_hud_state: (a: number) => [number, number, number];
     readonly aimengine_get_sensitivity: (a: number) => number;
     readonly aimengine_new: (a: number, b: number) => [number, number, number];
@@ -42,6 +48,7 @@ export interface InitOutput {
     readonly aimengine_reset_session: (a: number) => void;
     readonly aimengine_resize: (a: number, b: number, c: number) => void;
     readonly aimengine_set_counter_strafe: (a: number, b: number) => void;
+    readonly aimengine_set_duration: (a: number, b: number) => void;
     readonly aimengine_set_mode: (a: number, b: number, c: number, d: number) => void;
     readonly aimengine_set_sensitivity: (a: number, b: number) => void;
     readonly aimengine_start_session: (a: number) => void;

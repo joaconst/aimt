@@ -89,6 +89,15 @@ impl AimEngine {
         self.state.counter_strafe_enabled = enabled;
     }
 
+    /// Sets the round length in seconds (clamped by the engine).
+    pub fn set_duration(&mut self, seconds: f32) {
+        self.state.set_duration(seconds);
+    }
+
+    pub fn get_duration(&self) -> f32 {
+        self.state.duration
+    }
+
     pub fn start_session(&mut self) {
         self.state.start_session();
     }

@@ -1,4 +1,5 @@
 import { extraValue, hitsValue } from "./session-stats";
+import { sessionKey } from "./storage";
 import type { HudSnapshot } from "./types";
 
 const STORAGE_HISTORY = "aimt_history";
@@ -71,7 +72,7 @@ export function recordHistory(mode: string, stats: Omit<HistoryEntry, "t">): His
 
 /** Stores the finished round in the history and returns the updated list. */
 export function recordHudSession(hud: HudSnapshot): HistoryEntry[] {
-  return recordHistory(hud.mode, {
+  return recordHistory(sessionKey(hud.mode, hud.duration), {
     score: hud.score,
     accuracy: hud.accuracy_pct,
     hits: hitsValue(hud),

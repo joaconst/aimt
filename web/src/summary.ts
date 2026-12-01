@@ -4,7 +4,13 @@ import { recordHudSession } from "./history";
 import { MODE_LABELS } from "./labels";
 import { createProgressPanel, type ProgressPanel } from "./progress";
 import { extraStat, extraValue, hitsFormat, hitsValue } from "./session-stats";
-import { loadBests, loadLastSessions, saveBest, saveLastSession } from "./storage";
+import {
+  loadBests,
+  loadLastSessions,
+  saveBest,
+  saveLastSession,
+  sessionKey,
+} from "./storage";
 import type { HudSnapshot } from "./types";
 
 interface DeltaFormat {
@@ -52,7 +58,7 @@ function setDelta(
 let summaryProgress: ProgressPanel | null = null;
 
 /** Fills the post-round modal, records the score and stores the session baseline. */
-export function renderSummary(hud: HudSnapshot): void {
+export function renderSummary(hud: HudSnapshot, menuDuration = hud.duration): void {
   const menuOverlay = byId<HTMLElement>("menu-overlay");
   const summaryModal = byId<HTMLElement>("summary-modal");
   const sumTitle = byId<HTMLElement>("summary-title");
@@ -68,17 +74,20 @@ export function renderSummary(hud: HudSnapshot): void {
   const sumExtraDelta = byId<HTMLElement>("sum-extra-delta");
   const sumPeekLine = byId<HTMLElement>("sum-peek-line");
 
+  const duration = Math.round(hud.duration);
+  const key = sessionKey(hud.mode, duration);
+
   // Record must be read before saving the new score.
   const bests = loadBests();
-  const previousBest = bests[hud.mode] ?? 0;
+  const previousBest = bests[key] ?? 0;
   const isRecord = hud.score > previousBest && hud.score > 0;
-  saveBest(hud.mode, hud.score);
-  refreshBestBadges();
+  saveBest(hud.mode, hud.score, duration);
+  refreshBestBadges(menuDuration);
   sumRecord.classList.toggle("hidden", !isRecord);
 
-  const previous = loadLastSessions()[hud.mode];
+  const previous = loadLastSessions()[key];
 
-  sumTitle.textContent = MODE_LABELS[hud.mode] || hud.mode;
+  sumTitle.textContent = `${MODE_LABELS[hud.mode] || hud.mode} · ${duration}s`;
   sumScore.textContent = String(hud.score);
   sumAcc.textContent = `${hud.accuracy_pct.toFixed(1)}%`;
   sumHits.textContent =
@@ -118,12 +127,16 @@ export function renderSummary(hud: HudSnapshot): void {
     sumScoreDelta.title += ` · ¡Nuevo récord! (antes: ${previousBest})`;
   }
 
-  saveLastSession(hud.mode, {
-    score: hud.score,
-    accuracy: hud.accuracy_pct,
-    hits: hitsCurrent,
-    extra: extraCurrent,
-  });
+  saveLastSession(
+    hud.mode,
+    {
+      score: hud.score,
+      accuracy: hud.accuracy_pct,
+      hits: hitsCurrent,
+      extra: extraCurrent,
+    },
+    duration
+  );
 
   recordHudSession(hud);
 
@@ -133,7 +146,7 @@ export function renderSummary(hud: HudSnapshot): void {
       variant: "summary",
     });
   }
-  summaryProgress.render(hud.mode);
+  summaryProgress.render(hud.mode, duration);
 
   menuOverlay.classList.add("hidden");
   summaryModal.classList.remove("hidden");

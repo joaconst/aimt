@@ -3,6 +3,7 @@ export interface HudSnapshot {
   mode: string;
   active: boolean;
   finished: boolean;
+  duration: number;
   time_remaining: number;
   score: number;
   hits: number;
