@@ -38,6 +38,7 @@ impl ExerciseState {
         if let Some(idx) = best_idx {
             // The first hit starts the round: time, score and accuracy begin
             // with this shot.
+            let round_was_started = self.started;
             self.started = true;
             self.shots += 1;
             if accurate {
@@ -90,9 +91,16 @@ impl ExerciseState {
             events.hit = true;
 
             if let Some(vis_time) = removed.visible_since {
-                let reaction_ms = ((self.clock - vis_time) * 1000.0).max(0.0);
-                self.reaction_sum_ms += reaction_ms;
-                self.reaction_count += 1;
+                // Grow/Reflex freeze their targets until the first hit, so the
+                // opener's "reaction" spans the whole wait and would poison the
+                // average: skip that single sample.
+                let opener_of_frozen_mode = !round_was_started
+                    && matches!(self.mode, ExerciseMode::Grow | ExerciseMode::Reflex);
+                if !opener_of_frozen_mode {
+                    let reaction_ms = ((self.clock - vis_time) * 1000.0).max(0.0);
+                    self.reaction_sum_ms += reaction_ms;
+                    self.reaction_count += 1;
+                }
             }
 
             if self.mode == ExerciseMode::Peeking {

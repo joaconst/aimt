@@ -121,29 +121,31 @@ fn tracking_accumulates_time_on_target_and_score_is_refresh_rate_independent() {
 }
 
 #[test]
-fn reflex_ttl_expiry_only_counts_after_first_hit() {
+fn reflex_waits_for_first_hit_before_ttl_starts() {
     let mut state = ExerciseState::new(9);
     state.setup_mode(ExerciseMode::Reflex, true);
     state.start_session();
     assert_eq!(state.targets.len(), 1);
+    let opener = state.targets[0].clone();
 
     let physics = test_physics();
     let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
 
-    // Before the first hit the round has not started: expiry is free.
+    // Before the first hit the target is frozen: no expiry, no respawn and no
+    // penalty no matter how long the player takes to line up the opener.
     let events = state.step(1.2, eye, Vec3::NEG_Z, &physics, false, false);
     assert!(!events.miss);
     assert_eq!(state.misses, 0);
     assert_eq!(state.shots, 0);
-    assert!(state.targets.is_empty());
-
-    // Wait for the next spawn and hit it to start the round.
-    state.step(0.35, eye, Vec3::NEG_Z, &physics, false, false);
     assert_eq!(state.targets.len(), 1);
-    let target = state.targets[0].clone();
-    let aim_dir = (target.pos - eye).normalize();
+    assert_eq!(state.targets[0].pos, opener.pos);
+    assert_eq!(state.targets[0].age, 0.0);
+
+    // Hitting the opener starts the round.
+    let aim_dir = (opener.pos - eye).normalize();
     let events = state.step(0.016, eye, aim_dir, &physics, true, true);
     assert!(events.hit);
+    assert!(state.started);
 
     // Once started, an expiry is a real miss.
     state.step(0.35, eye, Vec3::NEG_Z, &physics, false, false);
@@ -231,9 +233,20 @@ fn reflex_hit_records_reaction_time() {
 
     let physics = test_physics();
     let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
-    state.step(0.05, eye, Vec3::NEG_Z, &physics, false, false);
 
+    // The opener starts the round but does not record a reaction: the target
+    // waits frozen, so its age would span the whole wait.
+    let opener = state.targets[0].clone();
+    let aim_dir = (opener.pos - eye).normalize();
+    let events = state.step(0.016, eye, aim_dir, &physics, true, true);
+    assert!(events.hit);
+    assert_eq!(state.reaction_count, 0);
+
+    // The next target's reaction is measured normally.
+    state.step(0.35, eye, Vec3::NEG_Z, &physics, false, false);
+    assert_eq!(state.targets.len(), 1);
     let target = state.targets[0].clone();
+    state.step(0.05, eye, Vec3::NEG_Z, &physics, false, false);
     let aim_dir = (target.pos - eye).normalize();
     let events = state.step(0.016, eye, aim_dir, &physics, true, true);
 
@@ -674,7 +687,7 @@ fn variety_spawns_mixed_sizes_and_refills_up_to_the_cap() {
 }
 
 #[test]
-fn grow_spawns_over_time_expands_and_pays_less_as_it_grows() {
+fn grow_waits_for_first_hit_then_spawns_and_expands() {
     let mut state = ExerciseState::new(41);
     state.setup_mode(ExerciseMode::Grow, true);
     state.start_session();
@@ -682,14 +695,38 @@ fn grow_spawns_over_time_expands_and_pays_less_as_it_grows() {
 
     let physics = test_physics();
     let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
-    let initial_radii: Vec<f32> = state.targets.iter().map(|t| t.radius).collect();
+    let initial: Vec<(Vec3, f32, f32)> = state
+        .targets
+        .iter()
+        .map(|t| (t.pos, t.radius, t.age))
+        .collect();
 
-    // Two seconds without shooting: the stream keeps spawning and targets grow.
+    // Two seconds without shooting: the field stays frozen, so the player can
+    // take all the time needed to line up the opener.
     for _ in 0..120 {
         state.step(1.0 / 60.0, eye, Vec3::NEG_Z, &physics, false, false);
     }
+    assert_eq!(state.targets.len(), initial.len());
+    for (t, (pos, radius, age)) in state.targets.iter().zip(&initial) {
+        assert_eq!(t.pos, *pos);
+        assert!((t.radius - radius).abs() < 1e-6);
+        assert_eq!(t.age, *age);
+    }
+    assert_eq!(state.misses, 0);
+    assert_eq!(state.shots, 0);
 
-    // The stream fills the field up to the five-target cap and stops.
+    // The first hit starts the round.
+    let opener = state.targets[0].clone();
+    let aim_dir = (opener.pos - eye).normalize();
+    let events = state.step(0.016, eye, aim_dir, &physics, true, true);
+    assert!(events.hit);
+    assert!(state.started);
+
+    // From here the stream behaves as before: targets grow and respawn up to
+    // the five-target cap, and reaching full size costs no miss.
+    for _ in 0..120 {
+        state.step(1.0 / 60.0, eye, Vec3::NEG_Z, &physics, false, false);
+    }
     assert_eq!(state.targets.len(), GROW_MAX_ALIVE);
     assert!(state
         .targets
@@ -699,9 +736,7 @@ fn grow_spawns_over_time_expands_and_pays_less_as_it_grows() {
         .targets
         .iter()
         .any(|t| t.radius > GROW_MIN_RADIUS + 0.05));
-    assert!(initial_radii.iter().all(|r| *r >= GROW_MIN_RADIUS));
 
-    // Reaching full size removes the target without any miss penalty.
     let misses_before = state.misses;
     for _ in 0..300 {
         state.step(1.0 / 60.0, eye, Vec3::NEG_Z, &physics, false, false);

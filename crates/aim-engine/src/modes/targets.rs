@@ -2,6 +2,12 @@ use super::*;
 
 impl ExerciseState {
     pub(super) fn update_targets(&mut self, dt: f32, eye: Vec3, events: &mut FrameEvents) {
+        // Grow and Reflex hold a frozen field until the first hit: targets do
+        // not age, grow, expire or respawn while the player is lining up the
+        // opener, so the drill only starts once they actually connect.
+        if !self.started && matches!(self.mode, ExerciseMode::Grow | ExerciseMode::Reflex) {
+            return;
+        }
         match self.mode {
             ExerciseMode::Tracking => {
                 self.tracking_dir_timer -= dt;
