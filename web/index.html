@@ -18,7 +18,6 @@
 
       <!-- Soft screen vignette above the canvas, below HUD/crosshair -->
       <div id="arena-vignette" aria-hidden="true"></div>
-      <div id="damage-flash" aria-hidden="true"></div>
 
       <!-- Custom Crosshair -->
       <div id="crosshair" aria-hidden="true"></div>
@@ -28,10 +27,6 @@
         <div class="hud-pill">
           <span class="hud-label">TIEMPO</span>
           <span id="hud-time" class="hud-value">60.0s</span>
-        </div>
-        <div id="hud-lives-pill" class="hud-pill hidden">
-          <span class="hud-label">VIDAS</span>
-          <span id="hud-lives" class="hud-value lives">●●●</span>
         </div>
         <div class="hud-pill accent">
           <span class="hud-label">PUNTOS</span>
@@ -61,17 +56,12 @@
 
       <div id="peek-hud" class="peek-hud hidden">
         <div class="strafe-header">
-          <span id="peek-hud-label">VENTANA DE DUELO</span>
-          <span id="peek-status" class="strafe-badge ok">ASÓMATE</span>
+          <span id="peek-hud-label">VENTANA DE REACCIÓN</span>
+          <span id="peek-status" class="strafe-badge ok">--</span>
         </div>
         <div class="strafe-bar-bg">
           <div id="peek-bar-fill" class="strafe-bar-fill"></div>
         </div>
-      </div>
-
-      <div id="peek-return" class="peek-return hidden">
-        VUELVE A COBERTURA
-        <span>A / D hasta detrás de la pared</span>
       </div>
 
       <div id="lock-hint" class="lock-hint hidden">
@@ -279,19 +269,54 @@
                   </span>
                   <span class="mode-best" data-best="ad_strafe">Mejor: --</span>
                 </button>
-                <button class="mode-card" type="button" data-mode="peeking">
-                  <span class="mode-main">
-                    <span class="mode-title">Peeking</span>
-                    <span class="mode-desc">Duelo de peek: asómate, frena y dispara antes de que te vea. 3 vidas.</span>
-                  </span>
-                  <span class="mode-best" data-best="peeking">Mejor: --</span>
-                </button>
                 <button class="mode-card" type="button" data-mode="hold">
                   <span class="mode-main">
                     <span class="mode-title">Angle Hold</span>
                     <span class="mode-desc">Mantené la rendija: el enemigo entra por un lado aleatorio, sin aviso, y la cruza de lado a lado. Dispará antes de que llegue a la esquina opuesta. Sin movimiento.</span>
                   </span>
                   <span class="mode-best" data-best="hold">Mejor: --</span>
+                </button>
+                <button class="mode-card" type="button" data-mode="dynamic">
+                  <span class="mode-main">
+                    <span class="mode-title">Dynamic Click</span>
+                    <span class="mode-desc">Un objetivo strafea, frena y desaparece. El click tiene que llegar en la ventana; si se va sin recibir el disparo, cuenta como fallo.</span>
+                  </span>
+                  <span class="mode-best" data-best="dynamic">Mejor: --</span>
+                </button>
+                <button class="mode-card" type="button" data-mode="switching">
+                  <span class="mode-main">
+                    <span class="mode-title">Switching</span>
+                    <span class="mode-desc">Cuatro bots en pantalla, pero solo el resaltado cuenta. Encadená cambios de objetivo sin tocar a los demás.</span>
+                  </span>
+                  <span class="mode-best" data-best="switching">Mejor: --</span>
+                </button>
+                <button class="mode-card" type="button" data-mode="reactive_track">
+                  <span class="mode-main">
+                    <span class="mode-title">Reactive Track</span>
+                    <span class="mode-desc">Seguimiento suave con esquives, reversiones y teletransportes cortos que rompen la lectura. Reaccioná al cambio, no lo anticipes.</span>
+                  </span>
+                  <span class="mode-best" data-best="reactive_track">Mejor: --</span>
+                </button>
+                <button class="mode-card" type="button" data-mode="bounce">
+                  <span class="mode-main">
+                    <span class="mode-title">Bounce</span>
+                    <span class="mode-desc">Bots que rebotan con gravedad dentro de la arena. Derribalos en el aire; cada impacto respawnea uno nuevo.</span>
+                  </span>
+                  <span class="mode-best" data-best="bounce">Mejor: --</span>
+                </button>
+                <button class="mode-card" type="button" data-mode="micro_cluster">
+                  <span class="mode-main">
+                    <span class="mode-title">Micro Cluster</span>
+                    <span class="mode-desc">Dos blancos diminutos en un cluster fijo. Al derribar uno, reaparece pegado al mismo punto para micro-ajustes.</span>
+                  </span>
+                  <span class="mode-best" data-best="micro_cluster">Mejor: --</span>
+                </button>
+                <button class="mode-card" type="button" data-mode="range">
+                  <span class="mode-main">
+                    <span class="mode-title">Static Bots</span>
+                    <span class="mode-desc">Pared de 24 bots pequeños a distintas profundidades. Limpiá la pared entera y la sesión termina al instante.</span>
+                  </span>
+                  <span class="mode-best" data-best="range">Mejor: --</span>
                 </button>
               </div>
             </section>

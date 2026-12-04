@@ -9,7 +9,7 @@ El motor corre íntegramente en Rust (`wasm32-unknown-unknown`): cámara, físic
 - **Sensibilidad 1:1 Valorant**: `0.07°/count` por unidad de sensibilidad (5142.857 counts para un giro de 360°), con `cm/360 = 13062.86 / (DPI × sens)`.
 - **FOV Valorant**: 103° horizontal en 16:9 → 70.5328° vertical, constante para cualquier aspect ratio (Hor+).
 - **Raw input** con `requestPointerLock({ unadjustedMovement: true })`, `getCoalescedEvents()` y filtro del primer delta al bloquear.
-- **11 modos de entrenamiento**: Gridshot, Gridshot 3×3 compacto, Headhunter, Variety, Grow, Micro-Flick, Tracking, Reflejos, A-D Strafe, Peeking como duelo de peek con vidas y oclusión real de cobertura, y Angle Hold como drill de mantener una rendija angosta con enemigos que la cruzan de lado a lado desde lados y tiempos aleatorios.
+- **16 modos de entrenamiento**: Gridshot, Gridshot 3×3 compacto, Headhunter, Variety, Grow, Micro-Flick, Tracking, Reflejos, A-D Strafe, Angle Hold, Dynamic Click, Switching, Reactive Track, Bounce, Micro Cluster y Static Bots.
 - **Duración configurable**: elegís 30 s o 60 s desde el header del menú. La preferencia queda guardada y cada duración mantiene sus propios récords, historial y gráfico de progreso.
 - **Cronómetro desde el primer impacto**: tiempo, puntos y precisión quedan en cero hasta acertar el primer objetivo. Los fallos previos dan feedback pero no cuentan; el timer de la ronda tampoco arranca.
 - **Counter-Strafe**: siempre activo; deadzone de precisión al 28% de la velocidad máxima, dispersión por movimiento y HUD de velocidad.
@@ -91,7 +91,7 @@ cargo test
 cargo check --target wasm32-unknown-unknown
 ```
 
-Los tests cubren la cámara 1:1 (360°, clamp de pitch, FOV vertical), raycast rayo-esfera/rayo-AABB, oclusión de cobertura, física de counter-strafe, scoring de los modos, spawns aleatorios con separación mínima en Reflejos, altura de cabeza y no-repetición del Headhunter, layout, tamaño aparente y despeje del piso del 3×3, cap y respawn de Variety sin solapamiento en pantalla, rango vertical de Variety sin atravesar el piso, crecimiento/cap/puntos de Grow, ausencia de marcador visual en impactos, TTL de reflejos, y en Peeking: spawn oculto en todo el box de reset, exposición tras un peek corto, deriva sin exponerse, pausa del reloj al cubrirse, coste de vida al expirar, fin de sesión a las 3 vidas, gating de spawn, bonus por peek ajustado y anti-repetición de lados. En Angle Hold cubre el spawn oculto detrás del cover, el disparo bloqueado por la pared, el cruce visible de lado a lado, el registro de reacción, la penalización por completar el cruce sin disparo y el respawn, los lados de entrada aleatorios y la aparición sin cue de audio. También cubre que Variety y Grow nunca spawnean detrás de la geometría del fondo y que mantienen la arena poblada bajo fuego sostenido, la independencia del score de tracking respecto del refresh rate, y que la duración configurable termina la ronda en el tiempo elegido y se clampa a un rango seguro.
+Los tests cubren la cámara 1:1 (360°, clamp de pitch, FOV vertical), raycast rayo-esfera/rayo-AABB, oclusión de cobertura, física de counter-strafe, scoring de los modos, spawns aleatorios con separación mínima en Reflejos, altura de cabeza y no-repetición del Headhunter, layout, tamaño aparente y despeje del piso del 3×3, cap y respawn de Variety sin solapamiento en pantalla, rango vertical de Variety sin atravesar el piso, crecimiento/cap/puntos de Grow, ausencia de marcador visual en impactos, TTL de reflejos, y en Angle Hold: spawn oculto detrás del cover, disparo bloqueado por la pared, cruce visible de lado a lado, registro de reacción, penalización por completar el cruce sin disparo, respawn, lados de entrada aleatorios y aparición sin cue de audio. También cubre que Variety y Grow nunca spawnean detrás de la geometría del fondo y que mantienen la arena poblada bajo fuego sostenido, la independencia del score de tracking respecto del refresh rate, y que la duración configurable termina la ronda en el tiempo elegido y se clampa a un rango seguro.
 
 ## Controles
 
@@ -101,7 +101,6 @@ Los tests cubren la cámara 1:1 (360°, clamp de pitch, FOV vertical), raycast r
 | Apuntar | Mouse |
 | Disparar / trackear | Click izquierdo |
 | Moverse lateralmente | `A` / `D` |
-| Avanzar / retroceder (solo Peeking) | `W` / `S` |
 | Reiniciar ronda | `R` |
 | Liberar mouse / menú | `Esc` |
 
@@ -118,8 +117,13 @@ Los tests cubren la cámara 1:1 (360°, clamp de pitch, FOV vertical), raycast r
 | **Tracking** | Objetivo móvil con cambios de dirección; mantener el clic sobre él | % de tiempo en objetivo, puntos |
 | **Reflejos** | Un objetivo a la vez en posición aleatoria; TTL 0.75 s y bonus por reacción rápida | Reacción promedio (ms), precisión |
 | **A-D // Strafe** | Disparar en movimiento frenando con counter-strafe | % de tiros en deadzone, precisión |
-| **Peeking // Peek Duel** | Duelo con 3 vidas: el enemigo espera oculto y solo aparece cuando te asomás. Tenés 0.72 s (baja a 0.50 s con cada kill) para frenar y disparar; si expira mientras estás expuesto, te dispara. El siguiente enemigo solo aparece cuando volvés detrás de la pared | Exposición promedio (ms), bonus por peek ajustado y disparo frenado, duelos ganados, precisión |
 | **Angle Hold // Hold** | Mantenés una rendija angosta (~70 px a 1080p): el enemigo espera oculto detrás de una de dos coberturas, entra desde un lado aleatorio sin aviso sonoro y cruza de lado a lado. Tenés 0.40 s (baja con cada acierto hasta 0.22 s) para dispararle antes de que llegue a la esquina opuesta; si completa el cruce, cuenta como fallo y resta puntos. Sin movimiento ni vidas; la duración la elegís en el menú | Reacción promedio (ms), apariciones, resueltas y fallos |
+| **Dynamic Click** | Un objetivo strafea, frena y se va; el click tiene que llegar dentro de la ventana activa. Si se va sin recibir el disparo, cuenta como fallo | Puntos, precisión, racha |
+| **Switching** | Cuatro bots en pantalla, pero solo el resaltado cuenta; encadená cambios de objetivo sin tocar a los demás | Puntos, precisión, racha |
+| **Reactive Track** | Seguimiento suave con esquives, reversiones y teletransportes cortos que rompen la lectura; reaccioná al cambio, no lo anticipes | % de tiempo en objetivo, puntos |
+| **Bounce** | Bots que rebotan con gravedad dentro de la arena; derribalos en el aire y cada impacto respawnea uno nuevo | Puntos, precisión, racha |
+| **Micro Cluster** | Dos blancos diminutos en un cluster fijo; al derribar uno reaparece pegado al mismo punto para micro-ajustes | Puntos, precisión, racha |
+| **Static Bots** | Pared de 24 bots pequeños a distintas profundidades; limpiá la pared entera y la sesión termina al instante | Puntos, precisión, racha |
 
 ## Sensibilidad
 
@@ -159,7 +163,8 @@ aimt/
 │       │   ├── targets.rs      # Vida, crecimiento y respawn
 │       │   ├── shooting.rs     # Disparos, impactos y scoring
 │       │   ├── tracking.rs     # Modo Tracking
-│       │   └── tests.rs        # Tests del motor (37)
+│       │   ├── reactive.rs     # Modo Reactive Track
+│       │   └── tests.rs        # Tests del motor (38)
 │       ├── renderer/           # Renderer WebGL2 (glow)
 │       │   ├── mod.rs          # Entrada y frame
 │       │   ├── shaders.rs      # Shaders GLSL

@@ -262,7 +262,7 @@ impl GlRenderer {
                 }
             }
 
-            // Tactical cover walls (Peeking / Angle Hold).
+            // Tactical cover walls (Angle Hold).
             for wall in &state.walls {
                 let (center, size) = wall.center_and_size();
                 self.draw_cube(vp, center, size, cover);
@@ -282,12 +282,7 @@ impl GlRenderer {
 
             // Targets
             for target in &state.targets {
-                let color = if state.mode == ExerciseMode::Peeking {
-                    // Redden as the exposure window drains: the enemy is about
-                    // to shoot back.
-                    let danger = state.peek_danger();
-                    Vec3::new(0.98, 0.28 + 0.35 * (1.0 - danger), 0.32)
-                } else if state.mode == ExerciseMode::Hold {
+                let color = if state.mode == ExerciseMode::Hold {
                     // Same urgency read on the reaction window.
                     let danger = state.hold_danger();
                     Vec3::new(0.98, 0.28 + 0.35 * (1.0 - danger), 0.32)

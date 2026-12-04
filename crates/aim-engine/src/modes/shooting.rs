@@ -35,6 +35,16 @@ impl ExerciseState {
             }
         }
 
+        // Switching only accepts the highlighted target: hitting another bot
+        // is a real miss, otherwise the mode would just be another Gridshot.
+        if self.mode == ExerciseMode::Switching {
+            if let Some(idx) = best_idx {
+                if !self.targets[idx].is_highlighted {
+                    best_idx = None;
+                }
+            }
+        }
+
         if let Some(idx) = best_idx {
             // The first hit starts the round: time, score and accuracy begin
             // with this shot.
@@ -64,27 +74,23 @@ impl ExerciseState {
                     let remaining = ((ttl - removed.age) / ttl).clamp(0.0, 1.0);
                     (50.0 + 150.0 * remaining).round() as i32
                 }
-                ExerciseMode::Peeking => {
-                    let window = self.peek_window.max(0.01);
-                    let remaining = (self.peek_duel_remaining / window).clamp(0.0, 1.0);
-                    let mut points = 100 + (120.0 * remaining).round() as i32;
-                    // Tight peeks pay more than wide swings that expose the
-                    // whole body for longer.
-                    if eye.x.abs() <= PEEK_TIGHT_X {
-                        points += 40;
-                    }
-                    // Stopping before the shot is part of the drill.
-                    if accurate {
-                        points += 25;
-                    }
-                    points
-                }
                 ExerciseMode::Hold => {
                     let window = self.hold_window.max(0.01);
                     let since = removed.visible_since.unwrap_or(self.clock);
                     let remaining = ((window - (self.clock - since)) / window).clamp(0.0, 1.0);
                     (100.0 + 120.0 * remaining).round() as i32
                 }
+                ExerciseMode::Dynamic => {
+                    let ttl = removed
+                        .ttl
+                        .unwrap_or(DYNAMIC_MOVE_TIME + DYNAMIC_HOLD_TIME)
+                        .max(0.01);
+                    let remaining = ((ttl - removed.age) / ttl).clamp(0.0, 1.0);
+                    (80.0 + 120.0 * remaining).round() as i32
+                }
+                ExerciseMode::Bounce => 110,
+                ExerciseMode::MicroCluster => 150,
+                ExerciseMode::Range => 120,
                 _ => 100,
             };
             self.score += base_points + (self.streak.min(10) as i32 * 10);
@@ -101,13 +107,6 @@ impl ExerciseState {
                     self.reaction_sum_ms += reaction_ms;
                     self.reaction_count += 1;
                 }
-            }
-
-            if self.mode == ExerciseMode::Peeking {
-                self.peek_wins += 1;
-                self.peek_duel_active = false;
-                self.peek_duel_remaining = 0.0;
-                self.peek_cooldown = self.rng.range(PEEK_RESPAWN_MIN, PEEK_RESPAWN_MAX);
             }
 
             match self.mode {
@@ -140,7 +139,6 @@ impl ExerciseState {
                     self.reflex_cooldown = self.rng.range(REFLEX_COOLDOWN_MIN, REFLEX_COOLDOWN_MAX)
                 }
                 ExerciseMode::AdStrafe => self.spawn_ad_target(),
-                ExerciseMode::Peeking => {}
                 ExerciseMode::Hold => {
                     self.peek_wins += 1;
                     self.hold_phase = HoldPhase::Cooldown;
@@ -148,6 +146,23 @@ impl ExerciseState {
                     self.hold_cooldown = self.rng.range(HOLD_COOLDOWN_MIN, HOLD_COOLDOWN_MAX);
                 }
                 ExerciseMode::Tracking => {}
+                ExerciseMode::Dynamic => {
+                    self.dynamic_cooldown = DYNAMIC_COOLDOWN;
+                }
+                ExerciseMode::Switching => {
+                    self.spawn_switch_target();
+                    self.refresh_switch_highlight();
+                }
+                ExerciseMode::Bounce => self.spawn_bounce_target(),
+                ExerciseMode::MicroCluster => self.spawn_micro_target(),
+                ExerciseMode::Range => {
+                    if self.targets.is_empty() {
+                        self.active = false;
+                        self.finished = true;
+                        events.session_finished = true;
+                    }
+                }
+                ExerciseMode::ReactiveTrack => {}
             }
         } else {
             if self.started {

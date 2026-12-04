@@ -11,37 +11,6 @@ fn test_physics() -> PlayerPhysics {
 }
 
 #[test]
-fn peeking_wall_blocks_shots_until_player_peeks() {
-    let mut state = ExerciseState::new(42);
-    state.setup_mode(ExerciseMode::Peeking, true);
-    state.start_session();
-    state.targets.clear();
-    state.targets.push(Target {
-        pos: Vec3::new(-2.8, PLAYER_EYE_HEIGHT, -12.0),
-        vel: Vec3::ZERO,
-        radius: 0.4,
-        age: 0.0,
-        ttl: Some(PEEK_TARGET_LIFETIME),
-        grid_slot: None,
-        visible_since: None,
-        is_highlighted: false,
-    });
-
-    let physics = test_physics();
-    // Shooting straight through the center cover wall should miss.
-    let ev_blocked = state.step(0.016, physics.position, Vec3::NEG_Z, &physics, true, true);
-    assert!(ev_blocked.miss);
-    assert_eq!(state.hits, 0);
-
-    // The same shot from a real peek clears the wall and connects.
-    let eye = Vec3::new(-2.0, PLAYER_EYE_HEIGHT, 0.0);
-    let aim = (state.targets[0].pos - eye).normalize();
-    let ev_hit = state.step(0.016, eye, aim, &physics, true, true);
-    assert!(ev_hit.hit);
-    assert_eq!(state.hits, 1);
-}
-
-#[test]
 fn ad_strafe_detects_moving_shot_penalty() {
     let mut state = ExerciseState::new(7);
     state.setup_mode(ExerciseMode::AdStrafe, true);
@@ -254,332 +223,6 @@ fn reflex_hit_records_reaction_time() {
     let hud = state.snapshot(&physics);
     assert!(hud.avg_reaction_ms > 0.0);
     assert!(hud.score >= 100);
-}
-
-#[test]
-fn peeking_hit_after_clearing_cover_records_reaction() {
-    let mut state = ExerciseState::new(17);
-    state.setup_mode(ExerciseMode::Peeking, true);
-    state.start_session();
-    state.targets.clear();
-    state.targets.push(Target {
-        pos: Vec3::new(-2.8, PLAYER_EYE_HEIGHT, -12.0),
-        vel: Vec3::ZERO,
-        radius: 0.4,
-        age: 0.0,
-        ttl: Some(PEEK_TARGET_LIFETIME),
-        grid_slot: None,
-        visible_since: None,
-        is_highlighted: false,
-    });
-
-    let physics = test_physics();
-    // Peeked left: the central wall no longer blocks the left lane.
-    let eye = Vec3::new(-2.0, PLAYER_EYE_HEIGHT, 0.0);
-    state.step(0.016, eye, Vec3::NEG_Z, &physics, false, false);
-
-    let target = state.targets[0].clone();
-    let aim_dir = (target.pos - eye).normalize();
-    let events = state.step(0.016, eye, aim_dir, &physics, true, true);
-
-    assert!(events.hit);
-    let hud = state.snapshot(&physics);
-    assert!(hud.avg_reaction_ms > 0.0);
-    assert_eq!(hud.peeks, 1);
-    assert_eq!(hud.peek_wins, 1);
-}
-
-#[test]
-fn peeking_window_expiry_costs_a_life_and_respawns_only_when_hidden() {
-    let mut state = ExerciseState::new(19);
-    state.setup_mode(ExerciseMode::Peeking, true);
-    state.start_session();
-    state.targets.clear();
-    state.peek_window = 0.1;
-    state.peek_duel_active = false;
-    state.peek_duel_remaining = 0.0;
-    state.peek_lives = 3;
-    state.targets.push(Target {
-        pos: Vec3::new(-2.8, PLAYER_EYE_HEIGHT, -12.0),
-        vel: Vec3::ZERO,
-        radius: 0.4,
-        age: 0.0,
-        ttl: Some(PEEK_TARGET_LIFETIME),
-        grid_slot: None,
-        visible_since: None,
-        is_highlighted: false,
-    });
-
-    let physics = test_physics();
-    let eye = Vec3::new(-2.0, PLAYER_EYE_HEIGHT, 0.0); // exposed
-
-    // First contact opens the 0.1 s window.
-    state.step(0.06, eye, Vec3::NEG_Z, &physics, false, false);
-    assert_eq!(state.targets.len(), 1);
-    assert_eq!(state.peek_lives, 3);
-    // The second tick exceeds it: the enemy fires.
-    let events = state.step(0.06, eye, Vec3::NEG_Z, &physics, false, false);
-    assert!(events.enemy_fired);
-    assert!(state.targets.is_empty());
-    assert_eq!(state.peek_lives, 2);
-    assert_eq!(state.streak, 0);
-    assert!(state.peek_cooldown > 0.0);
-
-    // Still exposed: no respawn, no matter how long we wait.
-    for _ in 0..120 {
-        state.step(1.0 / 60.0, eye, Vec3::NEG_Z, &physics, false, false);
-    }
-    assert!(
-        state.targets.is_empty(),
-        "spawned while the player was exposed"
-    );
-
-    // Back behind cover: a fresh enemy appears after the cooldown.
-    let hidden = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
-    for _ in 0..120 {
-        state.step(1.0 / 60.0, hidden, Vec3::NEG_Z, &physics, false, false);
-    }
-    assert_eq!(state.targets.len(), 1);
-    assert!(state.peek_duel_active == false);
-}
-
-#[test]
-fn peeking_spawns_stay_hidden_from_center_and_never_repeat_three_sides() {
-    let mut state = ExerciseState::new(29);
-    state.setup_mode(ExerciseMode::Peeking, true);
-    state.start_session();
-    state.targets.clear();
-
-    let center_eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
-    let mut sides = Vec::new();
-    for _ in 0..40 {
-        state.spawn_peek_target();
-        let target = state.targets.last().expect("spawn must add a target");
-        assert!(
-            !has_line_of_sight(center_eye, target.pos, &state.walls),
-            "target spawned visible from the arena center"
-        );
-        sides.push(target.pos.x > 0.0);
-    }
-
-    assert!(sides.iter().any(|right| *right));
-    assert!(sides.iter().any(|right| !*right));
-    assert!(sides.windows(3).all(|w| !(w[0] == w[1] && w[1] == w[2])));
-}
-
-fn peeking_score_for(eye_x: f32, duel_remaining: f32) -> i32 {
-    let mut state = ExerciseState::new(31);
-    state.setup_mode(ExerciseMode::Peeking, true);
-    state.start_session();
-    state.targets.clear();
-    state.clock = 1.0;
-    state.peek_window = 1.0;
-    state.peek_duel_active = true;
-    state.peek_duel_remaining = duel_remaining;
-    state.targets.push(Target {
-        pos: Vec3::new(2.8, PLAYER_EYE_HEIGHT, -12.0),
-        vel: Vec3::ZERO,
-        radius: 0.4,
-        age: 0.0,
-        ttl: Some(PEEK_TARGET_LIFETIME),
-        grid_slot: None,
-        visible_since: Some(0.9),
-        is_highlighted: false,
-    });
-
-    let physics = test_physics();
-    let eye = Vec3::new(eye_x, PLAYER_EYE_HEIGHT, 0.0);
-    let aim = (state.targets[0].pos - eye).normalize();
-    let events = state.step(0.016, eye, aim, &physics, true, true);
-    assert!(events.hit);
-    state.score
-}
-
-#[test]
-fn peeking_pays_more_for_a_faster_peek() {
-    assert!(
-        peeking_score_for(1.5, 0.9) > peeking_score_for(1.5, 0.1),
-        "a fast peek must pay more than a slow one"
-    );
-}
-
-#[test]
-fn peeking_tight_peek_pays_more_than_a_wide_swing() {
-    assert!(
-        peeking_score_for(1.5, 0.5) > peeking_score_for(3.5, 0.5),
-        "a tight peek must pay more than a wide swing"
-    );
-}
-
-#[test]
-fn peeking_three_failed_duels_end_the_session() {
-    let mut state = ExerciseState::new(23);
-    state.setup_mode(ExerciseMode::Peeking, true);
-    state.start_session();
-    let physics = test_physics();
-    let eye = Vec3::new(-2.0, PLAYER_EYE_HEIGHT, 0.0);
-
-    for expected_lives in (0..PEEK_LIVES).rev() {
-        state.targets.clear();
-        state.peek_window = 0.05;
-        state.peek_duel_active = false;
-        state.peek_duel_remaining = 0.0;
-        state.targets.push(Target {
-            pos: Vec3::new(-2.8, PLAYER_EYE_HEIGHT, -12.0),
-            vel: Vec3::ZERO,
-            radius: 0.4,
-            age: 0.0,
-            ttl: Some(PEEK_TARGET_LIFETIME),
-            grid_slot: None,
-            visible_since: None,
-            is_highlighted: false,
-        });
-
-        state.step(0.03, eye, Vec3::NEG_Z, &physics, false, false);
-        let events = state.step(0.03, eye, Vec3::NEG_Z, &physics, false, false);
-        assert!(events.enemy_fired);
-        assert_eq!(state.peek_lives, expected_lives);
-    }
-
-    assert!(state.finished);
-    assert!(!state.active);
-}
-
-#[test]
-fn peeking_does_not_spawn_until_the_player_returns_to_cover() {
-    let mut state = ExerciseState::new(29);
-    state.setup_mode(ExerciseMode::Peeking, true);
-    state.start_session();
-    state.targets.clear();
-    state.peek_cooldown = 0.0;
-    let physics = test_physics();
-
-    let exposed = Vec3::new(2.5, PLAYER_EYE_HEIGHT, 0.0);
-    for _ in 0..180 {
-        state.step(1.0 / 60.0, exposed, Vec3::NEG_Z, &physics, false, false);
-    }
-    assert!(
-        state.targets.is_empty(),
-        "an enemy spawned while the player was still exposed"
-    );
-
-    let hidden = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
-    for _ in 0..60 {
-        state.step(1.0 / 60.0, hidden, Vec3::NEG_Z, &physics, false, false);
-    }
-    assert_eq!(state.targets.len(), 1);
-}
-
-#[test]
-fn peeking_hiding_pauses_the_exposure_clock() {
-    let mut state = ExerciseState::new(37);
-    state.setup_mode(ExerciseMode::Peeking, true);
-    state.start_session();
-    state.targets.clear();
-    state.peek_window = 0.5;
-    state.peek_duel_active = false;
-    state.peek_duel_remaining = 0.0;
-    state.targets.push(Target {
-        pos: Vec3::new(2.8, PLAYER_EYE_HEIGHT, -12.0),
-        vel: Vec3::ZERO,
-        radius: 0.4,
-        age: 0.0,
-        ttl: Some(PEEK_TARGET_LIFETIME),
-        grid_slot: None,
-        visible_since: None,
-        is_highlighted: false,
-    });
-
-    let physics = test_physics();
-    let hidden = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
-    let exposed = Vec3::new(1.5, PLAYER_EYE_HEIGHT, 0.0);
-
-    state.step(0.3, hidden, Vec3::NEG_Z, &physics, false, false);
-    assert!(!state.peek_duel_active);
-
-    state.step(0.1, exposed, Vec3::NEG_Z, &physics, false, false);
-    let after_first = state.peek_duel_remaining;
-    assert!(state.peek_duel_active);
-    assert!((after_first - 0.4).abs() < 0.02);
-
-    state.step(0.3, hidden, Vec3::NEG_Z, &physics, false, false);
-    assert!((state.peek_duel_remaining - after_first).abs() < 1e-4);
-
-    state.step(0.1, exposed, Vec3::NEG_Z, &physics, false, false);
-    assert!(state.peek_duel_remaining < after_first);
-    assert_eq!(state.peek_lives, PEEK_LIVES);
-}
-
-#[test]
-fn peeking_spawns_stay_hidden_inside_the_reset_box_and_expose_on_a_peek() {
-    let mut state = ExerciseState::new(43);
-    state.setup_mode(ExerciseMode::Peeking, true);
-    state.start_session();
-    state.targets.clear();
-
-    let mut exposed_on_peek = 0;
-    for _ in 0..80 {
-        state.targets.clear();
-        state.spawn_peek_target();
-        let target = state
-            .targets
-            .last()
-            .expect("spawn must add a target")
-            .clone();
-
-        for hx in [-PEEK_HIDE_X, PEEK_HIDE_X] {
-            for hz in [-1.0, 0.0, 1.0] {
-                let eye = Vec3::new(hx, PLAYER_EYE_HEIGHT, hz);
-                assert!(
-                    !has_line_of_sight(eye, target.pos, &state.walls),
-                    "target visible from the reset box at ({hx}, {hz}): {:?}",
-                    target.pos
-                );
-            }
-        }
-
-        let peek_eye = Vec3::new(target.pos.x.signum() * 1.6, PLAYER_EYE_HEIGHT, 0.0);
-        if has_line_of_sight(peek_eye, target.pos, &state.walls) {
-            exposed_on_peek += 1;
-        }
-    }
-
-    assert!(
-        exposed_on_peek > 70,
-        "most spawns should be visible after a 1.6 m peek, got {exposed_on_peek}/80"
-    );
-}
-
-#[test]
-fn peeking_drifting_target_stays_hidden_while_the_player_resets() {
-    let mut state = ExerciseState::new(47);
-    state.setup_mode(ExerciseMode::Peeking, true);
-    state.start_session();
-
-    for _ in 0..40 {
-        state.targets.clear();
-        state.spawn_peek_target();
-        if state.targets[0].vel.x != 0.0 {
-            break;
-        }
-    }
-    assert!(state.targets[0].vel.x != 0.0, "expected a drifting spawn");
-
-    let physics = test_physics();
-    let hidden = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
-    for _ in 0..90 {
-        state.step(1.0 / 60.0, hidden, Vec3::NEG_Z, &physics, false, false);
-    }
-
-    let target = state.targets.last().expect("target must still be alive");
-    for hx in [-PEEK_HIDE_X, PEEK_HIDE_X] {
-        let eye = Vec3::new(hx, PLAYER_EYE_HEIGHT, 1.0);
-        assert!(
-            !has_line_of_sight(eye, target.pos, &state.walls),
-            "drifting target exposed itself while the player reset: {:?}",
-            target.pos
-        );
-    }
 }
 
 #[test]
@@ -1071,10 +714,8 @@ fn hold_enemy_moves_from_one_side_of_the_gap_to_the_other() {
 
     let mut start_x = None;
     let mut end_x = None;
-    let mut armed_cue = false;
     for _ in 0..240 {
-        let events = state.step(1.0 / 60.0, eye, Vec3::NEG_Z, &physics, false, false);
-        armed_cue |= events.peek_armed;
+        state.step(1.0 / 60.0, eye, Vec3::NEG_Z, &physics, false, false);
         if state.hold_phase != HoldPhase::Exposed {
             continue;
         }
@@ -1101,10 +742,6 @@ fn hold_enemy_moves_from_one_side_of_the_gap_to_the_other() {
     assert!(
         end_x * entry_sign < 0.0,
         "crossing did not reach the opposite side: x={end_x} sign={entry_sign}"
-    );
-    assert!(
-        !armed_cue,
-        "Angle Hold must not emit an armed/audio cue that reveals the entry side"
     );
 }
 
@@ -1329,33 +966,6 @@ fn variety_respawns_do_not_stack_on_the_cleared_target() {
 }
 
 #[test]
-fn peeking_respawns_move_away_from_the_previous_spot() {
-    let mut state = ExerciseState::new(83);
-    state.setup_mode(ExerciseMode::Peeking, true);
-
-    let mut prev: Option<Vec3> = None;
-    let mut moved = 0;
-    let mut samples = 0;
-    for _ in 0..80 {
-        state.targets.clear();
-        state.spawn_peek_target();
-        let pos = state.targets.last().expect("spawn must add a target").pos;
-        if let Some(last) = prev {
-            samples += 1;
-            if (pos - last).length() + 1e-3 >= PEEK_MIN_RESPAWN_DIST {
-                moved += 1;
-            }
-        }
-        prev = Some(pos);
-    }
-
-    assert!(
-        moved * 100 >= samples * 95,
-        "Peeking kept respawning in the same spot: {moved}/{samples}"
-    );
-}
-
-#[test]
 fn hold_never_takes_the_same_entry_side_three_times() {
     let mut state = ExerciseState::new(89);
     state.setup_mode(ExerciseMode::Hold, true);
@@ -1373,4 +983,240 @@ fn hold_never_takes_the_same_entry_side_three_times() {
     );
     assert!(sides.iter().any(|right| *right));
     assert!(sides.iter().any(|right| !*right));
+}
+
+#[test]
+fn dynamic_click_moves_stops_and_expires_after_the_first_hit() {
+    let mut state = ExerciseState::new(101);
+    state.setup_mode(ExerciseMode::Dynamic, true);
+    state.start_session();
+    assert_eq!(state.targets.len(), 1);
+
+    let physics = test_physics();
+    let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+    let start_x = state.targets[0].pos.x;
+
+    // First phase: the target strafes sideways.
+    state.step(0.20, eye, Vec3::NEG_Z, &physics, false, false);
+    assert!(
+        (state.targets[0].pos.x - start_x).abs() > 0.2,
+        "dynamic target must strafe"
+    );
+
+    // Second phase: it parks, still shootable.
+    state.step(0.45, eye, Vec3::NEG_Z, &physics, false, false);
+    assert_eq!(state.targets[0].vel, Vec3::ZERO);
+    assert!(!state.targets.is_empty());
+
+    // Expiring before the first hit is free.
+    state.step(0.35, eye, Vec3::NEG_Z, &physics, false, false);
+    assert_eq!(state.misses, 0);
+    assert_eq!(state.shots, 0);
+
+    // Wait for the next spawn and hit it to start the round.
+    state.step(0.20, eye, Vec3::NEG_Z, &physics, false, false);
+    assert_eq!(state.targets.len(), 1);
+    let target = state.targets[0].clone();
+    let aim = (target.pos - eye).normalize();
+    let events = state.step(0.016, eye, aim, &physics, true, true);
+    assert!(events.hit);
+    assert!(state.started);
+
+    // Once started, an expiry is a real miss.
+    state.step(0.20, eye, Vec3::NEG_Z, &physics, false, false);
+    assert_eq!(state.targets.len(), 1);
+    let misses_before = state.misses;
+    state.step(1.0, eye, Vec3::NEG_Z, &physics, false, false);
+    assert!(state.misses > misses_before);
+}
+
+#[test]
+fn switching_only_accepts_the_highlighted_target() {
+    let mut state = ExerciseState::new(107);
+    state.setup_mode(ExerciseMode::Switching, true);
+    state.start_session();
+    assert_eq!(state.targets.len(), SWITCH_TARGETS);
+
+    fn highlighted_indices(state: &ExerciseState) -> Vec<usize> {
+        state
+            .targets
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| t.is_highlighted)
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    assert_eq!(highlighted_indices(&state).len(), 1);
+
+    let physics = test_physics();
+    let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+
+    // Hitting a non-highlighted bot is a miss and leaves the field intact.
+    let non = (0..state.targets.len())
+        .find(|i| !state.targets[*i].is_highlighted)
+        .expect("there must be non-highlighted targets");
+    let target = state.targets[non].clone();
+    let aim = (target.pos - eye).normalize();
+    let events = state.step(0.016, eye, aim, &physics, true, true);
+    assert!(events.miss);
+    assert_eq!(state.hits, 0);
+    assert_eq!(state.targets.len(), SWITCH_TARGETS);
+
+    // Hitting the highlighted one removes it, respawns a replacement and
+    // highlights exactly one target again.
+    let hi = highlighted_indices(&state)[0];
+    let target = state.targets[hi].clone();
+    let aim = (target.pos - eye).normalize();
+    let events = state.step(0.016, eye, aim, &physics, true, true);
+    assert!(events.hit);
+    assert_eq!(state.hits, 1);
+    assert_eq!(state.targets.len(), SWITCH_TARGETS);
+    assert_eq!(highlighted_indices(&state).len(), 1);
+}
+
+#[test]
+fn reactive_track_scores_and_changes_direction() {
+    let mut state = ExerciseState::new(109);
+    state.setup_mode(ExerciseMode::ReactiveTrack, true);
+    state.start_session();
+    assert_eq!(state.targets.len(), 1);
+
+    let physics = test_physics();
+    let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+    let start = state.targets[0].pos;
+    let mut max_delta = 0.0f32;
+    let mut reversals = 0;
+    let mut last_dir = state.targets[0].vel.x.signum();
+
+    for _ in 0..150 {
+        let target = state.targets[0].clone();
+        let aim = (target.pos - eye).normalize();
+        state.step(1.0 / 60.0, eye, aim, &physics, true, false);
+        max_delta = max_delta.max((state.targets[0].pos - start).length());
+        let dir = state.targets[0].vel.x.signum();
+        if dir != 0.0 && last_dir != 0.0 && dir != last_dir {
+            reversals += 1;
+        }
+        if dir != 0.0 {
+            last_dir = dir;
+        }
+    }
+
+    let hud = state.snapshot(&physics);
+    assert!(state.started);
+    assert!(hud.tracking_pct > 80.0);
+    assert!(hud.score > 0);
+    assert!(max_delta > 0.8, "reactive target did not move");
+    assert!(reversals > 0, "reactive target never changed direction");
+}
+
+#[test]
+fn bounce_targets_stay_in_bounds_and_respawn_on_hit() {
+    let mut state = ExerciseState::new(113);
+    state.setup_mode(ExerciseMode::Bounce, true);
+    state.start_session();
+    assert_eq!(state.targets.len(), BOUNCE_TARGETS);
+    let initial: Vec<Vec3> = state.targets.iter().map(|t| t.pos).collect();
+
+    let physics = test_physics();
+    let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+    for _ in 0..180 {
+        state.step(1.0 / 60.0, eye, Vec3::NEG_Z, &physics, false, false);
+    }
+
+    assert_eq!(state.targets.len(), BOUNCE_TARGETS);
+    for t in &state.targets {
+        assert!(t.pos.y - t.radius >= -1e-3, "ball went through the floor");
+        assert!(
+            t.pos.y + t.radius <= BOUNCE_MAX_Y + 1e-2,
+            "ball escaped the ceiling"
+        );
+        assert!(t.pos.x >= BOUNCE_MIN_X - 1e-3 && t.pos.x <= BOUNCE_MAX_X + 1e-3);
+        assert!(t.pos.z >= BOUNCE_MIN_Z - 1e-3 && t.pos.z <= BOUNCE_MAX_Z + 1e-3);
+    }
+    assert!(
+        state
+            .targets
+            .iter()
+            .zip(&initial)
+            .any(|(t, start)| (t.pos - *start).length() > 0.5),
+        "balls did not move"
+    );
+
+    let target = state.targets[0].clone();
+    let aim = (target.pos - eye).normalize();
+    let events = state.step(0.001, eye, aim, &physics, true, true);
+    assert!(events.hit);
+    assert_eq!(state.targets.len(), BOUNCE_TARGETS);
+}
+
+#[test]
+fn micro_cluster_keeps_two_tiny_targets_around_a_fixed_center() {
+    let mut state = ExerciseState::new(131);
+    state.setup_mode(ExerciseMode::MicroCluster, true);
+    state.start_session();
+    assert_eq!(state.targets.len(), 2);
+
+    let center = state.micro_center;
+    for t in &state.targets {
+        assert!((t.radius - MICRO_CLUSTER_RADIUS).abs() < 1e-6);
+        assert!(
+            (t.pos.z - center.z).abs() < 1e-6,
+            "cluster must stay on one plane"
+        );
+        assert!(
+            (t.pos.x - center.x).abs() <= MICRO_CLUSTER_SPREAD + 1e-4,
+            "target left the cluster in x"
+        );
+        assert!(
+            (t.pos.y - center.y).abs() <= MICRO_CLUSTER_SPREAD + 1e-4,
+            "target left the cluster in y"
+        );
+    }
+
+    let physics = test_physics();
+    let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+    let target = state.targets[0].clone();
+    let aim = (target.pos - eye).normalize();
+    let events = state.step(0.016, eye, aim, &physics, true, true);
+    assert!(events.hit);
+
+    // Clearing one bot respawns it inside the same fixed cluster.
+    assert_eq!(state.targets.len(), 2);
+    for t in &state.targets {
+        assert!((t.pos.z - center.z).abs() < 1e-6);
+        assert!((t.pos.x - center.x).abs() <= MICRO_CLUSTER_SPREAD + 1e-4);
+        assert!((t.pos.y - center.y).abs() <= MICRO_CLUSTER_SPREAD + 1e-4);
+    }
+}
+
+#[test]
+fn range_clears_the_wall_and_finishes_the_session() {
+    let mut state = ExerciseState::new(139);
+    state.setup_mode(ExerciseMode::Range, true);
+    state.start_session();
+    assert_eq!(state.targets.len(), RANGE_BOTS);
+
+    let physics = test_physics();
+    let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+    let mut finished_event = false;
+    let mut guard = 0;
+    while !state.targets.is_empty() && guard < RANGE_BOTS * 4 {
+        let idx = guard % state.targets.len();
+        let target = state.targets[idx].clone();
+        let aim = (target.pos - eye).normalize();
+        let events = state.step(0.001, eye, aim, &physics, true, true);
+        finished_event |= events.session_finished;
+        guard += 1;
+    }
+
+    assert!(state.targets.is_empty(), "range wall still has bots");
+    assert_eq!(state.hits, RANGE_BOTS as u32);
+    assert!(state.finished);
+    assert!(!state.active);
+    assert!(
+        finished_event,
+        "clearing the last bot must finish the session"
+    );
 }

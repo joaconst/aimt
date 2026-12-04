@@ -35,8 +35,6 @@ async function bootstrap(): Promise<void> {
   const hudEl = document.getElementById("hud")!;
   const strafeHudEl = document.getElementById("strafe-hud")!;
   const peekHudEl = document.getElementById("peek-hud")!;
-  const peekReturnEl = document.getElementById("peek-return")!;
-  const damageFlashEl = document.getElementById("damage-flash")!;
   const lockHintEl = document.getElementById("lock-hint")!;
 
   setupMenuTabs();
@@ -135,8 +133,6 @@ async function bootstrap(): Promise<void> {
         hudEl.classList.add("hidden");
         strafeHudEl.classList.add("hidden");
         peekHudEl.classList.add("hidden");
-        peekReturnEl.classList.add("hidden");
-        damageFlashEl.classList.remove("active");
         lockHintEl.classList.add("hidden");
         if (summaryModal.classList.contains("hidden")) {
           menuOverlay.classList.remove("hidden");
@@ -244,13 +240,6 @@ async function bootstrap(): Promise<void> {
       if (res.events.miss) sound.playMiss();
       if (res.events.move_penalty) sound.playMovePenalty();
       if (res.events.tracking_tick) sound.playTrackingTick();
-      if (res.events.peek_armed) sound.playEnemyPeek(res.events.peek_side);
-      if (res.events.peek_escape) sound.playMiss();
-      if (res.events.enemy_fired) {
-        sound.playDamage();
-        damageFlashEl.classList.add("active");
-        window.setTimeout(() => damageFlashEl.classList.remove("active"), 180);
-      }
 
       firingPulse = Math.max(0, firingPulse - dt * 3.5);
       hud.update(res.hud, firingPulse, input.isLocked);

@@ -4,8 +4,14 @@ use serde::Serialize;
 use crate::physics::{PlayerPhysics, PLAYER_EYE_HEIGHT};
 use crate::raycast::{has_line_of_sight, intersect_ray_sphere, nearest_wall_hit, Aabb};
 
+mod bounce;
+mod dynamic;
+mod micro;
+mod range;
+mod reactive;
 mod shooting;
 mod spawn;
+mod switching;
 mod targets;
 #[cfg(test)]
 mod tests;
@@ -62,34 +68,51 @@ const REFLEX_MIN_SEPARATION_DEG: f32 = 7.0;
 /// Keep spawns at least this far from the screen center: no free crosshair hits.
 const REFLEX_MIN_CENTER_DEG: f32 = 3.0;
 
-/// Peeking: a reset-gated duel. The enemy is hidden until the player clears
-/// cover, then the exposure clock runs only while the enemy is visible. If it
-/// expires while the player is still exposed, the enemy fires back.
-const PEEK_WINDOW_BASE: f32 = 0.72;
-const PEEK_WINDOW_MIN: f32 = 0.50;
-const PEEK_WINDOW_STEP: f32 = 0.012;
-const PEEK_WINDOW_JITTER: f32 = 0.04;
-const PEEK_RESPAWN_MIN: f32 = 0.25;
-const PEEK_RESPAWN_MAX: f32 = 0.45;
-/// The player counts as behind cover at or below this |x|. A new enemy only
-/// spawns once the player has reset to this position.
-const PEEK_HIDE_X: f32 = 0.35;
-/// Hitting at or below this |x| counts as a tight peek instead of a wide swing.
-const PEEK_TIGHT_X: f32 = 2.0;
-const PEEK_TARGET_LIFETIME: f32 = 4.0;
-const PEEK_LIVES: u8 = 3;
-const PEEK_MIN_Z: f32 = -15.0;
-const PEEK_MAX_Z: f32 = -9.5;
-const PEEK_TARGET_X_MIN: f32 = 2.5;
-const PEEK_TARGET_X_MAX: f32 = 3.2;
-const PEEK_TARGET_RADIUS_MIN: f32 = 0.24;
-const PEEK_TARGET_RADIUS_MAX: f32 = 0.30;
-const PEEK_DRIFT_MIN: f32 = 0.2;
-const PEEK_DRIFT_MAX: f32 = 0.4;
-/// A replacement enemy must appear at least this far (in meters) from the spot
-/// where the previous one was waiting, so re-peeking a lane never reveals the
-/// enemy standing on the exact same pixel.
-const PEEK_MIN_RESPAWN_DIST: f32 = 1.2;
+/// Dynamic Click: a single target strafes briefly, stops, then expires.
+const DYNAMIC_RADIUS: f32 = 0.26;
+const DYNAMIC_MOVE_TIME: f32 = 0.55;
+const DYNAMIC_HOLD_TIME: f32 = 0.30;
+const DYNAMIC_COOLDOWN: f32 = 0.16;
+const DYNAMIC_SPEED_MIN: f32 = 2.0;
+const DYNAMIC_SPEED_MAX: f32 = 3.6;
+
+/// Reactive Track: smooth tracking with sudden dodges and short teleports.
+const REACTIVE_RADIUS: f32 = 0.32;
+const REACTIVE_Z: f32 = -12.0;
+const REACTIVE_Y: f32 = 1.70;
+const REACTIVE_SPEED_MIN: f32 = 2.0;
+const REACTIVE_SPEED_MAX: f32 = 4.0;
+const REACTIVE_FLIP_MIN: f32 = 0.55;
+const REACTIVE_FLIP_MAX: f32 = 1.20;
+const REACTIVE_DODGE_TIME: f32 = 0.12;
+const REACTIVE_DODGE_SPEED: f32 = 6.5;
+
+/// Switching: a small set of targets where only the highlighted one counts.
+const SWITCH_TARGETS: usize = 4;
+const SWITCH_RADIUS: f32 = 0.30;
+
+/// Bounce: balls bouncing under gravity, clicked mid-flight.
+const BOUNCE_TARGETS: usize = 4;
+const BOUNCE_RADIUS_MIN: f32 = 0.20;
+const BOUNCE_RADIUS_MAX: f32 = 0.34;
+const BOUNCE_GRAVITY: f32 = 12.0;
+const BOUNCE_RESTITUTION: f32 = 0.86;
+const BOUNCE_MIN_X: f32 = -4.6;
+const BOUNCE_MAX_X: f32 = 4.6;
+const BOUNCE_MIN_Z: f32 = -17.5;
+const BOUNCE_MAX_Z: f32 = -6.5;
+const BOUNCE_MAX_Y: f32 = 5.6;
+
+/// Micro Cluster: two tiny targets that respawn inside a small cluster.
+const MICRO_CLUSTER_RADIUS: f32 = 0.09;
+const MICRO_CLUSTER_SPREAD: f32 = 0.42;
+const MICRO_CLUSTER_Z: f32 = -12.5;
+const MICRO_CLUSTER_Y: f32 = 1.65;
+const MICRO_CLUSTER_X: f32 = 2.6;
+
+/// Range: a wave of small bots that must all be cleared.
+const RANGE_BOTS: usize = 24;
+const RANGE_RADIUS: f32 = 0.16;
 
 /// Ad Strafe: the two targets must stay clearly apart in the plane, including
 /// the one that was just destroyed.
@@ -97,8 +120,8 @@ const AD_MIN_SEPARATION: f32 = 1.5;
 
 /// Angle Hold: the player stays still and holds a narrow gap. Enemies wait
 /// hidden behind one of the two cover panels, cross the gap from side to side
-/// and must be shot before they reach the far corner. It is the inverse drill
-/// of Peeking, inspired by the "hold an angle" mode of okiaimx.
+/// and must be shot before they reach the far corner, inspired by the "hold an
+/// angle" mode of okiaimx.
 ///
 /// A 0.82 m gap reads as roughly 70 px at 1920x1080; the target is small enough
 /// to cross that slit without covering the whole window.
@@ -141,8 +164,13 @@ pub enum ExerciseMode {
     Tracking,
     Reflex,
     AdStrafe,
-    Peeking,
     Hold,
+    Dynamic,
+    Switching,
+    ReactiveTrack,
+    Bounce,
+    MicroCluster,
+    Range,
 }
 
 /// Phases of a single Angle Hold enemy: waiting behind cover, crossing the
@@ -165,8 +193,13 @@ impl ExerciseMode {
             "tracking" => Self::Tracking,
             "reflex" => Self::Reflex,
             "ad_strafe" => Self::AdStrafe,
-            "peeking" => Self::Peeking,
             "hold" => Self::Hold,
+            "dynamic" => Self::Dynamic,
+            "switching" => Self::Switching,
+            "reactive_track" => Self::ReactiveTrack,
+            "bounce" => Self::Bounce,
+            "micro_cluster" => Self::MicroCluster,
+            "range" => Self::Range,
             _ => Self::AimGrid,
         }
     }
@@ -182,13 +215,24 @@ impl ExerciseMode {
             Self::Tracking => "tracking",
             Self::Reflex => "reflex",
             Self::AdStrafe => "ad_strafe",
-            Self::Peeking => "peeking",
             Self::Hold => "hold",
+            Self::Dynamic => "dynamic",
+            Self::Switching => "switching",
+            Self::ReactiveTrack => "reactive_track",
+            Self::Bounce => "bounce",
+            Self::MicroCluster => "micro_cluster",
+            Self::Range => "range",
         }
     }
 
     pub fn allows_movement(&self) -> bool {
-        matches!(self, Self::AdStrafe | Self::Peeking)
+        matches!(self, Self::AdStrafe)
+    }
+
+    /// Modes scored by holding the crosshair on a moving target instead of
+    /// removing targets with clicks.
+    pub fn is_tracking(&self) -> bool {
+        matches!(self, Self::Tracking | Self::ReactiveTrack)
     }
 }
 
@@ -233,14 +277,6 @@ pub struct FrameEvents {
     pub move_penalty: bool,
     pub tracking_tick: bool,
     pub session_finished: bool,
-    /// Peeking: the enemy just appeared and is waiting to be cleared.
-    pub peek_armed: bool,
-    /// -1.0 left lane, +1.0 right lane, 0.0 when no cue.
-    pub peek_side: f32,
-    /// Peeking: the exposure window ran out and the enemy shot the player.
-    pub enemy_fired: bool,
-    /// Peeking: the enemy slipped away without a duel.
-    pub peek_escape: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -264,15 +300,13 @@ pub struct HudSnapshot {
     pub counter_strafe_accurate: bool,
     pub counter_strafe_pct: f32,
     pub counter_strafe_enabled: bool,
-    /// Peeking: remaining lives before the session ends.
-    pub lives: u8,
-    /// Peeking: seconds left in the current exposure window.
+    /// Angle Hold: seconds left in the current reaction window.
     pub duel_remaining: f32,
-    /// Peeking: total length of the current exposure window.
+    /// Angle Hold: total length of the current reaction window.
     pub duel_window: f32,
-    /// Peeking: "ready", "return", "armed", "duel" or "done".
+    /// Angle Hold: "duel" while the enemy is exposed, empty otherwise.
     pub peek_state: String,
-    /// Peeking: duels entered, duels won and duels lost/escaped.
+    /// Angle Hold: appearances, resolved entries and missed crossings.
     pub peeks: u32,
     pub peek_wins: u32,
     pub peek_failures: u32,
@@ -363,16 +397,6 @@ pub struct ExerciseState {
     tracking_dir_timer: f32,
     tracking_audio_acc: f32,
     tracking_score_acc: f32,
-    peek_side_right: bool,
-    peek_same_side_count: u8,
-    /// Where the previous Peeking enemy waited, so the next one moves.
-    peek_last_pos: Option<Vec3>,
-    peek_cooldown: f32,
-    peek_target_home_x: f32,
-    peek_window: f32,
-    peek_duel_remaining: f32,
-    peek_duel_active: bool,
-    peek_lives: u8,
     peek_peeks: u32,
     peek_wins: u32,
     peek_failures: u32,
@@ -385,6 +409,9 @@ pub struct ExerciseState {
     hold_side_right: bool,
     hold_same_side_count: u8,
     hold_window: f32,
+    dynamic_cooldown: f32,
+    reactive_dodge_t: f32,
+    micro_center: Vec3,
 }
 
 impl ExerciseState {
@@ -419,15 +446,6 @@ impl ExerciseState {
             tracking_dir_timer: 0.0,
             tracking_audio_acc: 0.0,
             tracking_score_acc: 0.0,
-            peek_side_right: true,
-            peek_same_side_count: 0,
-            peek_last_pos: None,
-            peek_cooldown: 0.0,
-            peek_target_home_x: 0.0,
-            peek_window: PEEK_WINDOW_BASE,
-            peek_duel_remaining: 0.0,
-            peek_duel_active: false,
-            peek_lives: PEEK_LIVES,
             peek_peeks: 0,
             peek_wins: 0,
             peek_failures: 0,
@@ -440,6 +458,9 @@ impl ExerciseState {
             hold_side_right: true,
             hold_same_side_count: 0,
             hold_window: HOLD_WINDOW_BASE,
+            dynamic_cooldown: 0.0,
+            reactive_dodge_t: 0.0,
+            micro_center: Vec3::new(MICRO_CLUSTER_X, MICRO_CLUSTER_Y, MICRO_CLUSTER_Z),
         };
         s.setup_mode(ExerciseMode::AimGrid, true);
         s
@@ -486,15 +507,6 @@ impl ExerciseState {
         self.tracking_dir_timer = 0.8;
         self.tracking_audio_acc = 0.0;
         self.tracking_score_acc = 0.0;
-        self.peek_side_right = true;
-        self.peek_same_side_count = 0;
-        self.peek_last_pos = None;
-        self.peek_cooldown = 0.0;
-        self.peek_target_home_x = 0.0;
-        self.peek_window = PEEK_WINDOW_BASE;
-        self.peek_duel_remaining = 0.0;
-        self.peek_duel_active = false;
-        self.peek_lives = PEEK_LIVES;
         self.peek_peeks = 0;
         self.peek_wins = 0;
         self.peek_failures = 0;
@@ -507,6 +519,9 @@ impl ExerciseState {
         self.hold_side_right = true;
         self.hold_same_side_count = 0;
         self.hold_window = HOLD_WINDOW_BASE;
+        self.dynamic_cooldown = 0.0;
+        self.reactive_dodge_t = 0.0;
+        self.micro_center = Vec3::new(MICRO_CLUSTER_X, MICRO_CLUSTER_Y, MICRO_CLUSTER_Z);
 
         self.build_arena_geometry();
         self.spawn_initial_targets();
@@ -520,13 +535,7 @@ impl ExerciseState {
     }
 
     fn build_arena_geometry(&mut self) {
-        if self.mode == ExerciseMode::Peeking {
-            // Central tactical cover wall for jiggle/wide peeks with A-D
-            self.walls.push(Aabb::from_center_size(
-                Vec3::new(0.0, 1.7, -4.2),
-                Vec3::new(2.7, 3.4, 0.7),
-            ));
-        } else if self.mode == ExerciseMode::Hold {
+        if self.mode == ExerciseMode::Hold {
             // Two symmetric panels leave a central gap. Their inner edges are
             // the angles the player holds; enemies wait behind them.
             let center_x = (HOLD_WALL_INNER_X + HOLD_WALL_OUTER_X) * 0.5;
@@ -579,7 +588,7 @@ impl ExerciseState {
             return events;
         }
 
-        if self.mode == ExerciseMode::Tracking {
+        if self.mode.is_tracking() {
             self.step_tracking(dt, eye, aim_dir, mouse_down, &mut events);
         } else if mouse_just_pressed {
             self.handle_single_shot(eye, aim_dir, physics, &mut events);
@@ -589,7 +598,7 @@ impl ExerciseState {
     }
 
     pub fn snapshot(&self, physics: &PlayerPhysics) -> HudSnapshot {
-        let accuracy_pct = if self.mode == ExerciseMode::Tracking {
+        let accuracy_pct = if self.mode.is_tracking() {
             if self.tracking_time_firing > 0.01 {
                 (self.tracking_time_on / self.tracking_time_firing * 100.0).clamp(0.0, 100.0)
             } else {
@@ -628,26 +637,8 @@ impl ExerciseState {
             .map(|since| (self.hold_window - (self.clock - since)).max(0.0))
             .unwrap_or(0.0);
 
-        let peek_state = if self.mode == ExerciseMode::Peeking {
-            if self.finished {
-                "done".to_string()
-            } else if self.targets.is_empty() {
-                if physics.position.x.abs() <= PEEK_HIDE_X {
-                    "ready".to_string()
-                } else {
-                    "return".to_string()
-                }
-            } else if self.peek_duel_active {
-                "duel".to_string()
-            } else {
-                "armed".to_string()
-            }
-        } else if self.mode == ExerciseMode::Hold {
-            if hold_visible_since.is_some() {
-                "duel".to_string()
-            } else {
-                String::new()
-            }
+        let peek_state = if self.mode == ExerciseMode::Hold && hold_visible_since.is_some() {
+            "duel".to_string()
         } else {
             String::new()
         };
@@ -671,31 +662,12 @@ impl ExerciseState {
             counter_strafe_accurate: physics.is_counter_strafe_accurate(),
             counter_strafe_pct,
             counter_strafe_enabled: self.counter_strafe_enabled,
-            lives: self.peek_lives,
-            duel_remaining: if self.mode == ExerciseMode::Hold {
-                hold_remaining
-            } else {
-                self.peek_duel_remaining.max(0.0)
-            },
-            duel_window: if self.mode == ExerciseMode::Hold {
-                self.hold_window
-            } else {
-                self.peek_window
-            },
+            duel_remaining: hold_remaining,
+            duel_window: self.hold_window,
             peek_state,
             peeks: self.peek_peeks,
             peek_wins: self.peek_wins,
             peek_failures: self.peek_failures,
-        }
-    }
-
-    /// 0.0 when the enemy is safe, 1.0 when its exposure window is about to
-    /// run out. Used by the renderer to redden the target as danger grows.
-    pub fn peek_danger(&self) -> f32 {
-        if self.mode == ExerciseMode::Peeking && self.peek_duel_active {
-            (1.0 - self.peek_duel_remaining / self.peek_window.max(0.01)).clamp(0.0, 1.0)
-        } else {
-            0.0
         }
     }
 

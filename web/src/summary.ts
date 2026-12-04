@@ -1,7 +1,7 @@
 import { refreshBestBadges } from "./badges";
 import { byId } from "./dom";
 import { recordHudSession } from "./history";
-import { MODE_LABELS } from "./labels";
+import { isTrackingMode, MODE_LABELS } from "./labels";
 import { createProgressPanel, type ProgressPanel } from "./progress";
 import { extraStat, extraValue, hitsFormat, hitsValue } from "./session-stats";
 import {
@@ -90,15 +90,13 @@ export function renderSummary(hud: HudSnapshot, menuDuration = hud.duration): vo
   sumTitle.textContent = `${MODE_LABELS[hud.mode] || hud.mode} · ${duration}s`;
   sumScore.textContent = String(hud.score);
   sumAcc.textContent = `${hud.accuracy_pct.toFixed(1)}%`;
-  sumHits.textContent =
-    hud.mode === "tracking" ? `${hud.tracking_pct.toFixed(1)}%` : `${hud.hits} / ${hud.shots}`;
+  sumHits.textContent = isTrackingMode(hud.mode)
+    ? `${hud.tracking_pct.toFixed(1)}%`
+    : `${hud.hits} / ${hud.shots}`;
 
-  const isPeeking = hud.mode === "peeking";
   const isHold = hud.mode === "hold";
-  sumPeekLine.classList.toggle("hidden", !isPeeking && !isHold);
-  if (isPeeking) {
-    sumPeekLine.textContent = `Duelos ganados: ${hud.peek_wins} / ${hud.peeks} · Fallos: ${hud.peek_failures} · Vidas restantes: ${hud.lives}`;
-  } else if (isHold) {
+  sumPeekLine.classList.toggle("hidden", !isHold);
+  if (isHold) {
     sumPeekLine.textContent = `Apariciones: ${hud.peeks} · Resueltas: ${hud.peek_wins} · Fallos: ${hud.peek_failures}`;
   }
 

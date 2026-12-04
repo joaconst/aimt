@@ -14,7 +14,7 @@ impl ExerciseState {
                 if self.tracking_dir_timer <= 0.0 {
                     self.tracking_dir_timer = self.rng.range(0.45, 1.35);
                     if let Some(t) = self.targets.first_mut() {
-                        let speed_x = self.rng.range(2.4, 5.2);
+                        let speed_x = self.rng.range(2.2, 4.6);
                         let dir_x = if self.rng.next_f32() < 0.65 {
                             -t.vel.x.signum()
                         } else {
@@ -22,7 +22,7 @@ impl ExerciseState {
                         };
                         let dir_x = if dir_x == 0.0 { 1.0 } else { dir_x };
                         t.vel.x = dir_x * speed_x;
-                        t.vel.y = self.rng.range(-1.1, 1.1);
+                        t.vel.y = self.rng.range(-0.9, 0.9);
                     }
                 }
                 if let Some(t) = self.targets.first_mut() {
@@ -100,110 +100,6 @@ impl ExerciseState {
                     self.spawn_grow_target();
                 }
             }
-            ExerciseMode::Peeking => {
-                let clock = self.clock;
-                let walls = &self.walls;
-                let mut duel_active = self.peek_duel_active;
-                let mut duel_remaining = self.peek_duel_remaining;
-                let window = self.peek_window;
-                let home_x = self.peek_target_home_x;
-                let mut entered = false;
-                let mut fired = false;
-                let mut escaped = false;
-
-                self.targets.retain_mut(|t| {
-                    t.age += dt;
-
-                    // Small inward/outward strafe that stays inside the hidden
-                    // lane, so the target never exposes itself while the
-                    // player is resetting behind cover.
-                    if t.vel.x != 0.0 && home_x.abs() > 0.01 {
-                        t.pos.x += t.vel.x * dt;
-                        let lo = home_x.signum() * PEEK_TARGET_X_MIN;
-                        let min_x = lo.min(home_x);
-                        let max_x = lo.max(home_x);
-                        if t.pos.x < min_x {
-                            t.pos.x = min_x;
-                            t.vel.x = t.vel.x.abs();
-                        } else if t.pos.x > max_x {
-                            t.pos.x = max_x;
-                            t.vel.x = -t.vel.x.abs();
-                        }
-                    }
-
-                    let visible = has_line_of_sight(eye, t.pos, walls);
-                    if visible {
-                        if t.visible_since.is_none() {
-                            t.visible_since = Some(clock);
-                            // First contact opens the duel budget. Re-peeking
-                            // after a shoulder peek resumes the same budget.
-                            if !duel_active {
-                                duel_active = true;
-                                duel_remaining = window;
-                                entered = true;
-                            }
-                        }
-                        if duel_active {
-                            duel_remaining -= dt;
-                            if duel_remaining <= 0.0 {
-                                fired = true;
-                                return false;
-                            }
-                        }
-                    } else {
-                        t.visible_since = None;
-                    }
-
-                    if t.age >= PEEK_TARGET_LIFETIME {
-                        escaped = true;
-                        return false;
-                    }
-                    true
-                });
-
-                self.peek_duel_active = duel_active;
-                self.peek_duel_remaining = duel_remaining.max(0.0);
-
-                if entered {
-                    self.peek_peeks += 1;
-                    self.started = true;
-                }
-
-                if fired {
-                    self.peek_failures += 1;
-                    self.peek_lives = self.peek_lives.saturating_sub(1);
-                    self.score = (self.score - 50).max(0);
-                    self.streak = 0;
-                    self.peek_duel_active = false;
-                    self.peek_cooldown = self.rng.range(PEEK_RESPAWN_MIN, PEEK_RESPAWN_MAX);
-                    events.enemy_fired = true;
-                    if self.peek_lives == 0 {
-                        self.active = false;
-                        self.finished = true;
-                        events.session_finished = true;
-                    }
-                } else if escaped {
-                    self.peek_failures += 1;
-                    self.score = (self.score - 25).max(0);
-                    self.streak = 0;
-                    self.peek_duel_active = false;
-                    self.peek_cooldown = self.rng.range(PEEK_RESPAWN_MIN, PEEK_RESPAWN_MAX);
-                    events.peek_escape = true;
-                }
-
-                if self.targets.is_empty() && !self.finished {
-                    // Reset-gated spawn: no new enemy until the player is
-                    // actually behind cover again.
-                    if eye.x.abs() <= PEEK_HIDE_X {
-                        self.peek_cooldown -= dt;
-                        if self.peek_cooldown <= 0.0 {
-                            self.spawn_peek_target();
-                            events.peek_armed = true;
-                            events.peek_side = if self.peek_side_right { 1.0 } else { -1.0 };
-                        }
-                    }
-                }
-            }
             ExerciseMode::Hold => {
                 let clock = self.clock;
                 let window = self.hold_window;
@@ -278,6 +174,9 @@ impl ExerciseState {
                     }
                 }
             }
+            ExerciseMode::Dynamic => self.update_dynamic(dt, events),
+            ExerciseMode::ReactiveTrack => self.update_reactive_track(dt),
+            ExerciseMode::Bounce => self.update_bounce(dt),
             _ => {
                 for t in &mut self.targets {
                     t.age += dt;

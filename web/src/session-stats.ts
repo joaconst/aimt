@@ -1,3 +1,4 @@
+import { isTrackingMode } from "./labels";
 import type { HudSnapshot } from "./types";
 
 const int = (value: number): string => String(Math.round(value));
@@ -17,10 +18,10 @@ export interface StatDescriptor {
 
 /** The fourth stat shown for a mode: reaction, deadzone shots or best streak. */
 export function extraStat(mode: string): StatDescriptor {
-  if (mode === "reflex" || mode === "peeking" || mode === "hold") {
+  if (mode === "reflex" || mode === "hold") {
     return {
-      label: mode === "peeking" ? "Exposición prom." : "Reacción promedio",
-      short: mode === "peeking" ? "Exposición" : "Reacción",
+      label: "Reacción promedio",
+      short: "Reacción",
       format: ms,
       lowerIsBetter: true,
     };
@@ -43,22 +44,22 @@ export function extraStat(mode: string): StatDescriptor {
 
 /** Current value of the mode's fourth stat, or null when it was not measured. */
 export function extraValue(hud: HudSnapshot): number | null {
-  if (hud.mode === "reflex" || hud.mode === "peeking" || hud.mode === "hold") {
+  if (hud.mode === "reflex" || hud.mode === "hold") {
     return hud.avg_reaction_ms > 0 ? hud.avg_reaction_ms : null;
   }
   if (hud.mode === "ad_strafe") return hud.counter_strafe_pct;
   return hud.best_streak;
 }
 
-/** Hits, or tracking-on-target percentage for the Tracking mode. */
+/** Hits, or tracking-on-target percentage for the tracking modes. */
 export function hitsValue(hud: HudSnapshot): number {
-  return hud.mode === "tracking" ? hud.tracking_pct : hud.hits;
+  return isTrackingMode(hud.mode) ? hud.tracking_pct : hud.hits;
 }
 
 export function hitsFormat(mode: string): (value: number) => string {
-  return mode === "tracking" ? pct : int;
+  return isTrackingMode(mode) ? pct : int;
 }
 
 export function hitsLabel(mode: string): string {
-  return mode === "tracking" ? "Tracking" : "Aciertos";
+  return isTrackingMode(mode) ? "Tracking" : "Aciertos";
 }

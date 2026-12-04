@@ -18,10 +18,9 @@ export interface HudSnapshot {
   counter_strafe_accurate: boolean;
   counter_strafe_pct: number;
   counter_strafe_enabled: boolean;
-  lives: number;
   duel_remaining: number;
   duel_window: number;
-  peek_state: "ready" | "return" | "armed" | "duel" | "done" | "";
+  peek_state: "duel" | "";
   peeks: number;
   peek_wins: number;
   peek_failures: number;
@@ -36,9 +35,5 @@ export interface TickResult {
     move_penalty: boolean;
     tracking_tick: boolean;
     session_finished: boolean;
-    peek_armed: boolean;
-    peek_side: number;
-    enemy_fired: boolean;
-    peek_escape: boolean;
   };
 }

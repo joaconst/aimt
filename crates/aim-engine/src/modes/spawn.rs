@@ -45,7 +45,7 @@ impl ExerciseState {
             ExerciseMode::Tracking => {
                 self.targets.push(Target {
                     pos: Vec3::new(0.0, 1.85, -11.5),
-                    vel: Vec3::new(3.6, 0.4, 0.0),
+                    vel: Vec3::new(3.0, 0.4, 0.0),
                     radius: 0.44,
                     age: 0.0,
                     ttl: None,
@@ -61,11 +61,28 @@ impl ExerciseState {
                 self.spawn_ad_target();
                 self.spawn_ad_target();
             }
-            ExerciseMode::Peeking => {
-                self.spawn_peek_target();
-            }
             ExerciseMode::Hold => {
                 self.spawn_hold_target();
+            }
+            ExerciseMode::Dynamic => {
+                self.spawn_dynamic_target();
+            }
+            ExerciseMode::Switching => {
+                self.begin_switching();
+            }
+            ExerciseMode::ReactiveTrack => {
+                self.spawn_reactive_target();
+            }
+            ExerciseMode::Bounce => {
+                for _ in 0..BOUNCE_TARGETS {
+                    self.spawn_bounce_target();
+                }
+            }
+            ExerciseMode::MicroCluster => {
+                self.begin_micro_cluster();
+            }
+            ExerciseMode::Range => {
+                self.begin_range();
             }
         }
     }
@@ -388,91 +405,6 @@ impl ExerciseState {
             ttl: None,
             grid_slot: None,
             visible_since: Some(self.clock),
-            is_highlighted: false,
-        });
-    }
-
-    pub(super) fn spawn_peek_target(&mut self) {
-        // Mostly alternate sides to force wide peeks, but allow the occasional
-        // same-side spawn so the angle cannot be predicted. Never three in a row.
-        let force_flip = self.peek_same_side_count >= 1;
-        let flip = force_flip || self.rng.range(0.0, 1.0) < 0.6;
-        if flip {
-            self.peek_side_right = !self.peek_side_right;
-            self.peek_same_side_count = 0;
-        } else {
-            self.peek_same_side_count = self.peek_same_side_count.saturating_add(1);
-        }
-
-        let sign = if self.peek_side_right { 1.0 } else { -1.0 };
-        // Safe fallback: the farthest lane is hidden from the whole reset box.
-        let mut chosen = Vec3::new(sign * PEEK_TARGET_X_MIN, PLAYER_EYE_HEIGHT, PEEK_MIN_Z);
-        let mut chosen_separation = f32::MAX;
-        // Rejection sample a lane that stays hidden even at the back edge of
-        // the player's movement box. A target hidden from the center but
-        // visible from the hide threshold would hand out a free pre-aim.
-        for _ in 0..48 {
-            let z = self.rng.range(PEEK_MIN_Z, PEEK_MAX_Z);
-            let x = sign * self.rng.range(PEEK_TARGET_X_MIN, PEEK_TARGET_X_MAX);
-            let y = if self.rng.next_f32() < 0.2 {
-                self.rng.range(1.05, 1.25)
-            } else {
-                self.rng.range(1.45, 1.85)
-            };
-            let pos = Vec3::new(x, y, z);
-            let hidden = [-PEEK_HIDE_X, PEEK_HIDE_X].iter().all(|hx| {
-                let hide_eye = Vec3::new(*hx, PLAYER_EYE_HEIGHT, 1.0);
-                !has_line_of_sight(hide_eye, pos, &self.walls)
-            });
-            if !hidden {
-                continue;
-            }
-            // Peeking respawns are reset-gated, so the `last_cleared` guard has
-            // already expired: compare against the previous enemy directly.
-            let separation = self
-                .peek_last_pos
-                .map_or(f32::MAX, |last| (pos - last).length());
-            if separation >= PEEK_MIN_RESPAWN_DIST {
-                chosen = pos;
-                break;
-            }
-            if separation < chosen_separation {
-                chosen_separation = separation;
-                chosen = pos;
-            }
-        }
-        self.peek_last_pos = Some(chosen);
-
-        // 40% of enemies strafe slightly inward and back, so the crosshair has
-        // to micro-adjust instead of sitting on a fixed pixel.
-        let drift = if self.rng.next_f32() < 0.4 {
-            Vec3::new(
-                -sign * self.rng.range(PEEK_DRIFT_MIN, PEEK_DRIFT_MAX),
-                0.0,
-                0.0,
-            )
-        } else {
-            Vec3::ZERO
-        };
-
-        self.peek_target_home_x = chosen.x;
-        self.peek_window = (PEEK_WINDOW_BASE - self.peek_wins as f32 * PEEK_WINDOW_STEP)
-            .max(PEEK_WINDOW_MIN)
-            + self.rng.range(-PEEK_WINDOW_JITTER, PEEK_WINDOW_JITTER);
-        self.peek_window = self.peek_window.max(PEEK_WINDOW_MIN);
-        self.peek_duel_remaining = 0.0;
-        self.peek_duel_active = false;
-
-        self.targets.push(Target {
-            pos: chosen,
-            vel: drift,
-            radius: self
-                .rng
-                .range(PEEK_TARGET_RADIUS_MIN, PEEK_TARGET_RADIUS_MAX),
-            age: 0.0,
-            ttl: Some(PEEK_TARGET_LIFETIME),
-            grid_slot: None,
-            visible_since: None,
             is_highlighted: false,
         });
     }
