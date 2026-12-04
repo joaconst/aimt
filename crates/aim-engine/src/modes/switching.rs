@@ -1,56 +1,111 @@
 use super::*;
 
+/// Fixed screen position of a Switching slot. All slots share the same depth,
+/// so no bot can ever stand in front of the highlighted one.
+fn switch_slot_pos(slot: usize) -> Vec3 {
+    let col = slot % SWITCH_COLS;
+    let row = slot / SWITCH_COLS;
+    let nx = (col as f32 / (SWITCH_COLS - 1) as f32) - 0.5;
+    let ny = (row as f32 / (SWITCH_ROWS - 1) as f32) - 0.5;
+    Vec3::new(
+        nx * SWITCH_SPAN_X,
+        SWITCH_CENTER_Y + ny * SWITCH_SPAN_Y,
+        SWITCH_Z,
+    )
+}
+
 impl ExerciseState {
-    pub(super) fn spawn_switch_target(&mut self) {
-        let mut best = Vec3::new(3.4, 1.8, -12.0);
-        let mut best_clear = f32::MIN;
-        for _ in 0..24 {
-            let pos = Vec3::new(
-                self.rng.range(-3.8, 3.8),
-                self.rng.range(1.25, 2.75),
-                self.rng.range(-14.5, -9.5),
-            );
-            let clear = self
-                .targets
-                .iter()
-                .map(|t| (t.pos - pos).length())
-                .fold(f32::MAX, f32::min);
-            if clear >= SWITCH_RADIUS * 3.0 {
-                best = pos;
-                break;
-            }
-            if clear > best_clear {
-                best_clear = clear;
-                best = pos;
-            }
-        }
+    fn push_switch_target(&mut self, slot: usize) {
         self.targets.push(Target {
-            pos: best,
+            pos: switch_slot_pos(slot),
             vel: Vec3::ZERO,
             radius: SWITCH_RADIUS,
             age: 0.0,
             ttl: None,
-            grid_slot: None,
+            grid_slot: Some(slot),
             visible_since: Some(self.clock),
             is_highlighted: false,
         });
     }
 
-    pub(super) fn begin_switching(&mut self) {
-        for _ in 0..SWITCH_TARGETS {
-            self.spawn_switch_target();
+    /// Respawns a Switching bot in a free slot. Avoids the slot that was just
+    /// cleared and, whenever possible, the last two slots used by respawns.
+    pub(super) fn spawn_switch_target(&mut self, avoid_slot: Option<usize>) -> Option<usize> {
+        let mut occupied = [false; SWITCH_SLOTS];
+        for target in &self.targets {
+            if let Some(slot) = target.grid_slot {
+                if slot < SWITCH_SLOTS {
+                    occupied[slot] = true;
+                }
+            }
         }
-        self.refresh_switch_highlight();
+
+        let candidates: Vec<usize> = (0..SWITCH_SLOTS)
+            .filter(|slot| !occupied[*slot])
+            .collect();
+        if candidates.is_empty() {
+            return None;
+        }
+
+        let mut preferred: Vec<usize> = candidates
+            .iter()
+            .copied()
+            .filter(|slot| {
+                Some(*slot) != avoid_slot && !self.switch_recent_slots.contains(&Some(*slot))
+            })
+            .collect();
+        if preferred.is_empty() {
+            preferred = candidates
+                .iter()
+                .copied()
+                .filter(|slot| Some(*slot) != avoid_slot)
+                .collect();
+        }
+        if preferred.is_empty() {
+            preferred = candidates;
+        }
+
+        let slot = preferred[(self.rng.next_u64() as usize) % preferred.len()];
+        self.switch_recent_slots[1] = self.switch_recent_slots[0];
+        self.switch_recent_slots[0] = Some(slot);
+        self.push_switch_target(slot);
+        Some(slot)
+    }
+
+    pub(super) fn begin_switching(&mut self) {
+        let mut slots: Vec<usize> = (0..SWITCH_SLOTS).collect();
+        for i in (1..slots.len()).rev() {
+            let j = (self.rng.next_u64() as usize) % (i + 1);
+            slots.swap(i, j);
+        }
+        for slot in slots.into_iter().take(SWITCH_TARGETS) {
+            self.push_switch_target(slot);
+        }
+        self.switch_recent_slots = [None, None];
+        self.refresh_switch_highlight(None);
     }
 
     /// Marks exactly one living target as the one that must be shot next.
-    pub(super) fn refresh_switch_highlight(&mut self) {
+    /// `avoid_slot` keeps the freshly respawned bot from stealing the focus.
+    pub(super) fn refresh_switch_highlight(&mut self, avoid_slot: Option<usize>) {
         if self.targets.is_empty() {
             return;
         }
-        let idx = (self.rng.next_u64() as usize) % self.targets.len();
-        for (i, t) in self.targets.iter_mut().enumerate() {
-            t.is_highlighted = i == idx;
+
+        let mut pool: Vec<usize> = self
+            .targets
+            .iter()
+            .enumerate()
+            .filter(|(_, target)| target.grid_slot != avoid_slot)
+            .map(|(index, _)| index)
+            .collect();
+        if pool.is_empty() {
+            pool = (0..self.targets.len()).collect();
+        }
+
+        let idx = pool[(self.rng.next_u64() as usize) % pool.len()];
+        for (i, target) in self.targets.iter_mut().enumerate() {
+            target.is_highlighted = i == idx;
         }
     }
 }

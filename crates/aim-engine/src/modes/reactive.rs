@@ -32,8 +32,10 @@ impl ExerciseState {
             let roll = self.rng.next_f32();
             if roll < 0.18 {
                 // Short teleport: a hard re-read for the player.
-                let dx =
-                    if self.rng.next_f32() < 0.5 { -1.0 } else { 1.0 } * self.rng.range(0.6, 1.2);
+                let dx = if self.rng.next_f32() < 0.5 { -1.0 } else { 1.0 }
+                    * self
+                        .rng
+                        .range(REACTIVE_TELEPORT_MIN, REACTIVE_TELEPORT_MAX);
                 t.pos.x = (t.pos.x + dx).clamp(-4.4, 4.4);
             } else if roll < 0.55 {
                 // Dodge burst: high speed for a fraction of a second.
@@ -45,7 +47,9 @@ impl ExerciseState {
                 // Abrupt reversal: the classic reactive tracking read.
                 let dir = -t.vel.x.signum();
                 t.vel.x = dir * self.rng.range(REACTIVE_SPEED_MIN, REACTIVE_SPEED_MAX);
-                t.vel.y = self.rng.range(-1.4, 1.4);
+                t.vel.y = self
+                    .rng
+                    .range(-REACTIVE_Y_REVERSAL, REACTIVE_Y_REVERSAL);
             }
         }
 

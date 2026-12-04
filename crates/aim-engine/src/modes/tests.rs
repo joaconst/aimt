@@ -1076,6 +1076,86 @@ fn switching_only_accepts_the_highlighted_target() {
 }
 
 #[test]
+fn switching_keeps_one_depth_and_never_respawns_on_the_cleared_slot() {
+    let mut state = ExerciseState::new(211);
+    state.setup_mode(ExerciseMode::Switching, true);
+    state.start_session();
+    assert_eq!(state.targets.len(), SWITCH_TARGETS);
+
+    let mut slots: Vec<usize> = state
+        .targets
+        .iter()
+        .filter_map(|target| target.grid_slot)
+        .collect();
+    slots.sort_unstable();
+    slots.dedup();
+    assert_eq!(slots.len(), SWITCH_TARGETS, "slots must be unique");
+
+    let depth = state.targets[0].pos.z;
+    assert!(
+        state
+            .targets
+            .iter()
+            .all(|target| (target.pos.z - depth).abs() < 1e-4),
+        "all switching targets must share one depth plane"
+    );
+
+    let physics = test_physics();
+    let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+
+    for _ in 0..4 {
+        let target = state
+            .targets
+            .iter()
+            .find(|target| target.is_highlighted)
+            .expect("one highlighted target")
+            .clone();
+        let cleared_slot = target.grid_slot.expect("switching targets use slots");
+        let aim = (target.pos - eye).normalize();
+        let events = state.step(0.016, eye, aim, &physics, true, true);
+        assert!(events.hit);
+
+        assert!(
+            state
+                .targets
+                .iter()
+                .all(|other| other.grid_slot != Some(cleared_slot)),
+            "respawn reused the slot that was just cleared"
+        );
+        assert_eq!(state.targets.len(), SWITCH_TARGETS);
+
+        let mut respawn_slots: Vec<usize> = state
+            .targets
+            .iter()
+            .filter_map(|other| other.grid_slot)
+            .collect();
+        respawn_slots.sort_unstable();
+        respawn_slots.dedup();
+        assert_eq!(respawn_slots.len(), SWITCH_TARGETS, "duplicate slots");
+
+        let highlighted = state
+            .targets
+            .iter()
+            .find(|other| other.is_highlighted)
+            .expect("one highlighted target");
+        assert_ne!(
+            highlighted.grid_slot,
+            Some(cleared_slot),
+            "the next highlight must move to another slot"
+        );
+    }
+
+    for (i, a) in state.targets.iter().enumerate() {
+        for b in state.targets.iter().skip(i + 1) {
+            assert!(
+                a.pos.distance(b.pos) > SWITCH_RADIUS * 2.0,
+                "switching targets must not overlap"
+            );
+        }
+    }
+}
+
+#[test]
 fn reactive_track_scores_and_changes_direction() {
     let mut state = ExerciseState::new(109);
     state.setup_mode(ExerciseMode::ReactiveTrack, true);

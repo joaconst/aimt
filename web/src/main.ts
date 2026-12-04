@@ -171,8 +171,12 @@ async function bootstrap(): Promise<void> {
 
   for (const card of modeCards) {
     card.addEventListener("click", () => {
-      modeCards.forEach((c) => c.classList.remove("active"));
+      modeCards.forEach((c) => {
+        c.classList.remove("active");
+        c.setAttribute("aria-pressed", "false");
+      });
       card.classList.add("active");
+      card.setAttribute("aria-pressed", "true");
       currentMode = card.dataset.mode || "aim_grid";
       engine.set_mode(currentMode, true);
       engine.set_duration(sessionDuration);

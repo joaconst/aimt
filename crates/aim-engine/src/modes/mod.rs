@@ -80,16 +80,28 @@ const DYNAMIC_SPEED_MAX: f32 = 3.6;
 const REACTIVE_RADIUS: f32 = 0.32;
 const REACTIVE_Z: f32 = -12.0;
 const REACTIVE_Y: f32 = 1.70;
-const REACTIVE_SPEED_MIN: f32 = 2.0;
-const REACTIVE_SPEED_MAX: f32 = 4.0;
-const REACTIVE_FLIP_MIN: f32 = 0.55;
-const REACTIVE_FLIP_MAX: f32 = 1.20;
+const REACTIVE_SPEED_MIN: f32 = 1.8;
+const REACTIVE_SPEED_MAX: f32 = 3.6;
+const REACTIVE_FLIP_MIN: f32 = 0.65;
+const REACTIVE_FLIP_MAX: f32 = 1.35;
 const REACTIVE_DODGE_TIME: f32 = 0.12;
-const REACTIVE_DODGE_SPEED: f32 = 6.5;
+const REACTIVE_DODGE_SPEED: f32 = 5.8;
+const REACTIVE_TELEPORT_MIN: f32 = 0.5;
+const REACTIVE_TELEPORT_MAX: f32 = 1.0;
+const REACTIVE_Y_REVERSAL: f32 = 1.1;
 
 /// Switching: a small set of targets where only the highlighted one counts.
+/// Every bot lives in one of eight fixed screen slots on a single depth plane,
+/// so no target can ever sit in front of the highlighted one.
 const SWITCH_TARGETS: usize = 4;
 const SWITCH_RADIUS: f32 = 0.30;
+const SWITCH_COLS: usize = 4;
+const SWITCH_ROWS: usize = 2;
+const SWITCH_SLOTS: usize = SWITCH_COLS * SWITCH_ROWS;
+const SWITCH_Z: f32 = -12.5;
+const SWITCH_SPAN_X: f32 = 6.6;
+const SWITCH_SPAN_Y: f32 = 1.4;
+const SWITCH_CENTER_Y: f32 = 2.0;
 
 /// Bounce: balls bouncing under gravity, clicked mid-flight.
 const BOUNCE_TARGETS: usize = 4;
@@ -412,6 +424,9 @@ pub struct ExerciseState {
     dynamic_cooldown: f32,
     reactive_dodge_t: f32,
     micro_center: Vec3,
+    /// Switching: the last two slots used by a respawn, so the replacement
+    /// never repeats the spot that was just cleared (or the one before it).
+    switch_recent_slots: [Option<usize>; 2],
 }
 
 impl ExerciseState {
@@ -461,6 +476,7 @@ impl ExerciseState {
             dynamic_cooldown: 0.0,
             reactive_dodge_t: 0.0,
             micro_center: Vec3::new(MICRO_CLUSTER_X, MICRO_CLUSTER_Y, MICRO_CLUSTER_Z),
+            switch_recent_slots: [None, None],
         };
         s.setup_mode(ExerciseMode::AimGrid, true);
         s
@@ -522,6 +538,7 @@ impl ExerciseState {
         self.dynamic_cooldown = 0.0;
         self.reactive_dodge_t = 0.0;
         self.micro_center = Vec3::new(MICRO_CLUSTER_X, MICRO_CLUSTER_Y, MICRO_CLUSTER_Z);
+        self.switch_recent_slots = [None, None];
 
         self.build_arena_geometry();
         self.spawn_initial_targets();

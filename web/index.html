@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&family=Sora:wght@500;600;700&display=swap"
       rel="stylesheet"
     />
     <title>AIMT</title>
@@ -90,7 +90,10 @@
                 />
                 <circle cx="9" cy="9" r="1.5" fill="#ff4655" />
               </svg>
-              <h1>AIMT</h1>
+              <div class="brand-text">
+                <h1>AIMT</h1>
+                <span class="brand-sub">AIM TRAINER</span>
+              </div>
             </div>
 
             <div class="menu-header-controls">
@@ -164,7 +167,7 @@
               aria-controls="tab-modes"
               data-tab-target="modes"
             >
-              Ejercicios
+              Ejercicios <span class="tab-count">16</span>
             </button>
             <button
               id="tab-btn-crosshair"
@@ -187,7 +190,10 @@
               aria-labelledby="tab-btn-modes"
             >
               <div class="modes-toolbar">
-                <h2 class="section-title">Modos disponibles</h2>
+                <div class="section-heading">
+                  <h2 class="section-title">Biblioteca de ejercicios</h2>
+                  <span class="section-sub">16 modos · elegí uno y empezá</span>
+                </div>
                 <button
                   id="progress-toggle"
                   class="btn-mini"
@@ -205,119 +211,170 @@
                 aria-label="Progreso del modo seleccionado"
               ></section>
 
-              <div id="mode-grid" class="mode-list">
-                <button class="mode-card active" type="button" data-mode="aim_grid">
-                  <span class="mode-main">
-                    <span class="mode-title">Gridshot</span>
-                    <span class="mode-desc">3 objetivos estáticos en cuadrícula para velocidad y flicking.</span>
-                  </span>
-                  <span class="mode-best" data-best="aim_grid">Mejor: --</span>
-                </button>
-                <button class="mode-card" type="button" data-mode="aim_grid_3x3">
-                  <span class="mode-main">
-                    <span class="mode-title">Gridshot 3×3</span>
-                    <span class="mode-desc">Cuadrícula 3×3 compacta con respawn inmediato en slot libre.</span>
-                  </span>
-                  <span class="mode-best" data-best="aim_grid_3x3">Mejor: --</span>
-                </button>
-                <button class="mode-card" type="button" data-mode="headhunter">
-                  <span class="mode-main">
-                    <span class="mode-title">Headhunter</span>
-                    <span class="mode-desc">Un objetivo por vez en línea horizontal a altura de cabeza.</span>
-                  </span>
-                  <span class="mode-best" data-best="headhunter">Mejor: --</span>
-                </button>
-                <button class="mode-card" type="button" data-mode="variety">
-                  <span class="mode-main">
-                    <span class="mode-title">Variety</span>
-                    <span class="mode-desc">Múltiples objetivos a distintas distancias y tamaños.</span>
-                  </span>
-                  <span class="mode-best" data-best="variety">Mejor: --</span>
-                </button>
-                <button class="mode-card" type="button" data-mode="grow">
-                  <span class="mode-main">
-                    <span class="mode-title">Grow</span>
-                    <span class="mode-desc">Aparecen chicos y crecen; menor tamaño suma más puntos.</span>
-                  </span>
-                  <span class="mode-best" data-best="grow">Mejor: --</span>
-                </button>
-                <button class="mode-card" type="button" data-mode="aim_micro">
-                  <span class="mode-main">
-                    <span class="mode-title">Micro-Flick</span>
-                    <span class="mode-desc">Objetivos reducidos a media y larga distancia para micro-ajustes.</span>
-                  </span>
-                  <span class="mode-best" data-best="aim_micro">Mejor: --</span>
-                </button>
-                <button class="mode-card" type="button" data-mode="tracking">
-                  <span class="mode-main">
-                    <span class="mode-title">Tracking</span>
-                    <span class="mode-desc">Seguimiento continuo sobre objetivo móvil con cambios de dirección.</span>
-                  </span>
-                  <span class="mode-best" data-best="tracking">Mejor: --</span>
-                </button>
-                <button class="mode-card" type="button" data-mode="reflex">
-                  <span class="mode-main">
-                    <span class="mode-title">Reflejos</span>
-                    <span class="mode-desc">Un objetivo aleatorio durante 0,75 s con bonus por reacción.</span>
-                  </span>
-                  <span class="mode-best" data-best="reflex">Mejor: --</span>
-                </button>
-                <button class="mode-card" type="button" data-mode="ad_strafe">
-                  <span class="mode-main">
-                    <span class="mode-title">A-D Strafe</span>
-                    <span class="mode-desc">Desplazamiento lateral con A/D frenando justo al disparar.</span>
-                  </span>
-                  <span class="mode-best" data-best="ad_strafe">Mejor: --</span>
-                </button>
-                <button class="mode-card" type="button" data-mode="hold">
-                  <span class="mode-main">
-                    <span class="mode-title">Angle Hold</span>
-                    <span class="mode-desc">Mantené la rendija: el enemigo entra por un lado aleatorio, sin aviso, y la cruza de lado a lado. Dispará antes de que llegue a la esquina opuesta. Sin movimiento.</span>
-                  </span>
-                  <span class="mode-best" data-best="hold">Mejor: --</span>
-                </button>
-                <button class="mode-card" type="button" data-mode="dynamic">
-                  <span class="mode-main">
-                    <span class="mode-title">Dynamic Click</span>
-                    <span class="mode-desc">Un objetivo strafea, frena y desaparece. El click tiene que llegar en la ventana; si se va sin recibir el disparo, cuenta como fallo.</span>
-                  </span>
-                  <span class="mode-best" data-best="dynamic">Mejor: --</span>
-                </button>
-                <button class="mode-card" type="button" data-mode="switching">
-                  <span class="mode-main">
-                    <span class="mode-title">Switching</span>
-                    <span class="mode-desc">Cuatro bots en pantalla, pero solo el resaltado cuenta. Encadená cambios de objetivo sin tocar a los demás.</span>
-                  </span>
-                  <span class="mode-best" data-best="switching">Mejor: --</span>
-                </button>
-                <button class="mode-card" type="button" data-mode="reactive_track">
-                  <span class="mode-main">
-                    <span class="mode-title">Reactive Track</span>
-                    <span class="mode-desc">Seguimiento suave con esquives, reversiones y teletransportes cortos que rompen la lectura. Reaccioná al cambio, no lo anticipes.</span>
-                  </span>
-                  <span class="mode-best" data-best="reactive_track">Mejor: --</span>
-                </button>
-                <button class="mode-card" type="button" data-mode="bounce">
-                  <span class="mode-main">
-                    <span class="mode-title">Bounce</span>
-                    <span class="mode-desc">Bots que rebotan con gravedad dentro de la arena. Derribalos en el aire; cada impacto respawnea uno nuevo.</span>
-                  </span>
-                  <span class="mode-best" data-best="bounce">Mejor: --</span>
-                </button>
-                <button class="mode-card" type="button" data-mode="micro_cluster">
-                  <span class="mode-main">
-                    <span class="mode-title">Micro Cluster</span>
-                    <span class="mode-desc">Dos blancos diminutos en un cluster fijo. Al derribar uno, reaparece pegado al mismo punto para micro-ajustes.</span>
-                  </span>
-                  <span class="mode-best" data-best="micro_cluster">Mejor: --</span>
-                </button>
-                <button class="mode-card" type="button" data-mode="range">
-                  <span class="mode-main">
-                    <span class="mode-title">Static Bots</span>
-                    <span class="mode-desc">Pared de 24 bots pequeños a distintas profundidades. Limpiá la pared entera y la sesión termina al instante.</span>
-                  </span>
-                  <span class="mode-best" data-best="range">Mejor: --</span>
-                </button>
+              <div id="mode-grid" class="mode-library">
+                <section class="mode-group mode-group--static" aria-labelledby="mode-group-static">
+                  <div class="mode-group-head">
+                    <span id="mode-group-static" class="mode-group-title">Precisión estática</span>
+                    <span class="mode-group-count">06</span>
+                  </div>
+                  <div class="mode-grid">
+                    <button class="mode-card active" type="button" data-mode="aim_grid" aria-pressed="true">
+                      <span class="mode-card-top">
+                        <span class="mode-code">01</span>
+                        <span class="mode-best" data-best="aim_grid">Mejor 60s: --</span>
+                      </span>
+                      <span class="mode-title">Gridshot</span>
+                      <span class="mode-desc">3 objetivos en cuadrícula. Velocidad y flicks.</span>
+                    </button>
+                    <button class="mode-card" type="button" data-mode="aim_grid_3x3" aria-pressed="false">
+                      <span class="mode-card-top">
+                        <span class="mode-code">02</span>
+                        <span class="mode-best" data-best="aim_grid_3x3">Mejor 60s: --</span>
+                      </span>
+                      <span class="mode-title">Gridshot 3×3</span>
+                      <span class="mode-desc">Bloque compacto con respawn en slot libre.</span>
+                    </button>
+                    <button class="mode-card" type="button" data-mode="headhunter" aria-pressed="false">
+                      <span class="mode-card-top">
+                        <span class="mode-code">03</span>
+                        <span class="mode-best" data-best="headhunter">Mejor 60s: --</span>
+                      </span>
+                      <span class="mode-title">Headhunter</span>
+                      <span class="mode-desc">Un objetivo por vez a altura de cabeza.</span>
+                    </button>
+                    <button class="mode-card" type="button" data-mode="aim_micro" aria-pressed="false">
+                      <span class="mode-card-top">
+                        <span class="mode-code">04</span>
+                        <span class="mode-best" data-best="aim_micro">Mejor 60s: --</span>
+                      </span>
+                      <span class="mode-title">Micro-Flick</span>
+                      <span class="mode-desc">Objetivos chicos a media y larga distancia.</span>
+                    </button>
+                    <button class="mode-card" type="button" data-mode="micro_cluster" aria-pressed="false">
+                      <span class="mode-card-top">
+                        <span class="mode-code">05</span>
+                        <span class="mode-best" data-best="micro_cluster">Mejor 60s: --</span>
+                      </span>
+                      <span class="mode-title">Micro Cluster</span>
+                      <span class="mode-desc">Dos blancos diminutos en un cluster fijo.</span>
+                    </button>
+                    <button class="mode-card" type="button" data-mode="range" aria-pressed="false">
+                      <span class="mode-card-top">
+                        <span class="mode-code">06</span>
+                        <span class="mode-best" data-best="range">Mejor 60s: --</span>
+                      </span>
+                      <span class="mode-title">Static Bots</span>
+                      <span class="mode-desc">Pared de 24 bots. Limpiá todo para terminar.</span>
+                    </button>
+                  </div>
+                </section>
+
+                <section class="mode-group mode-group--dynamic" aria-labelledby="mode-group-dynamic">
+                  <div class="mode-group-head">
+                    <span id="mode-group-dynamic" class="mode-group-title">Clicking dinámico</span>
+                    <span class="mode-group-count">06</span>
+                  </div>
+                  <div class="mode-grid">
+                    <button class="mode-card" type="button" data-mode="variety" aria-pressed="false">
+                      <span class="mode-card-top">
+                        <span class="mode-code">07</span>
+                        <span class="mode-best" data-best="variety">Mejor 60s: --</span>
+                      </span>
+                      <span class="mode-title">Variety</span>
+                      <span class="mode-desc">Tamaños y distancias mezclados en pantalla.</span>
+                    </button>
+                    <button class="mode-card" type="button" data-mode="grow" aria-pressed="false">
+                      <span class="mode-card-top">
+                        <span class="mode-code">08</span>
+                        <span class="mode-best" data-best="grow">Mejor 60s: --</span>
+                      </span>
+                      <span class="mode-title">Grow</span>
+                      <span class="mode-desc">Aparecen chicos y crecen; más chicos, más puntos.</span>
+                    </button>
+                    <button class="mode-card" type="button" data-mode="reflex" aria-pressed="false">
+                      <span class="mode-card-top">
+                        <span class="mode-code">09</span>
+                        <span class="mode-best" data-best="reflex">Mejor 60s: --</span>
+                      </span>
+                      <span class="mode-title">Reflejos</span>
+                      <span class="mode-desc">Un objetivo aleatorio durante 0,75 s.</span>
+                    </button>
+                    <button class="mode-card" type="button" data-mode="dynamic" aria-pressed="false">
+                      <span class="mode-card-top">
+                        <span class="mode-code">10</span>
+                        <span class="mode-best" data-best="dynamic">Mejor 60s: --</span>
+                      </span>
+                      <span class="mode-title">Dynamic Click</span>
+                      <span class="mode-desc">Strafea, frena y desaparece. Click en ventana.</span>
+                    </button>
+                    <button class="mode-card" type="button" data-mode="bounce" aria-pressed="false">
+                      <span class="mode-card-top">
+                        <span class="mode-code">11</span>
+                        <span class="mode-best" data-best="bounce">Mejor 60s: --</span>
+                      </span>
+                      <span class="mode-title">Bounce</span>
+                      <span class="mode-desc">Bots con gravedad. Derribalos en el aire.</span>
+                    </button>
+                    <button class="mode-card" type="button" data-mode="switching" aria-pressed="false">
+                      <span class="mode-card-top">
+                        <span class="mode-code">12</span>
+                        <span class="mode-best" data-best="switching">Mejor 60s: --</span>
+                      </span>
+                      <span class="mode-title">Switching</span>
+                      <span class="mode-desc">Solo el resaltado cuenta. Cambiá de objetivo.</span>
+                    </button>
+                  </div>
+                </section>
+
+                <section class="mode-group mode-group--tracking" aria-labelledby="mode-group-tracking">
+                  <div class="mode-group-head">
+                    <span id="mode-group-tracking" class="mode-group-title">Tracking</span>
+                    <span class="mode-group-count">02</span>
+                  </div>
+                  <div class="mode-grid">
+                    <button class="mode-card" type="button" data-mode="tracking" aria-pressed="false">
+                      <span class="mode-card-top">
+                        <span class="mode-code">13</span>
+                        <span class="mode-best" data-best="tracking">Mejor 60s: --</span>
+                      </span>
+                      <span class="mode-title">Tracking</span>
+                      <span class="mode-desc">Seguimiento continuo con cambios de dirección.</span>
+                    </button>
+                    <button class="mode-card" type="button" data-mode="reactive_track" aria-pressed="false">
+                      <span class="mode-card-top">
+                        <span class="mode-code">14</span>
+                        <span class="mode-best" data-best="reactive_track">Mejor 60s: --</span>
+                      </span>
+                      <span class="mode-title">Reactive Track</span>
+                      <span class="mode-desc">Esquives, reversiones y teletransportes cortos.</span>
+                    </button>
+                  </div>
+                </section>
+
+                <section class="mode-group mode-group--movement" aria-labelledby="mode-group-movement">
+                  <div class="mode-group-head">
+                    <span id="mode-group-movement" class="mode-group-title">Movimiento y ángulos</span>
+                    <span class="mode-group-count">02</span>
+                  </div>
+                  <div class="mode-grid">
+                    <button class="mode-card" type="button" data-mode="ad_strafe" aria-pressed="false">
+                      <span class="mode-card-top">
+                        <span class="mode-code">15</span>
+                        <span class="mode-best" data-best="ad_strafe">Mejor 60s: --</span>
+                      </span>
+                      <span class="mode-title">A-D Strafe</span>
+                      <span class="mode-desc">Movimiento lateral con counter-strafe.</span>
+                    </button>
+                    <button class="mode-card" type="button" data-mode="hold" aria-pressed="false">
+                      <span class="mode-card-top">
+                        <span class="mode-code">16</span>
+                        <span class="mode-best" data-best="hold">Mejor 60s: --</span>
+                      </span>
+                      <span class="mode-title">Angle Hold</span>
+                      <span class="mode-desc">Rendija angosta: dispará antes de que cruce.</span>
+                    </button>
+                  </div>
+                </section>
               </div>
             </section>
 
@@ -335,6 +392,34 @@
                   <button id="ch-reset" class="btn-mini" type="button">Restablecer</button>
                 </div>
               </div>
+
+              <section class="ch-library" aria-labelledby="ch-library-title">
+                <div class="ch-library-head">
+                  <div>
+                    <h3 id="ch-library-title" class="ch-group-title">Mis miras</h3>
+                    <p class="ch-library-sub">Guardá, cargá y eliminá configuraciones.</p>
+                  </div>
+                  <span id="ch-library-count" class="ch-library-count">0/24</span>
+                </div>
+                <div class="ch-save-row">
+                  <input
+                    id="ch-save-name"
+                    class="ch-save-name"
+                    type="text"
+                    maxlength="32"
+                    autocomplete="off"
+                    placeholder="Nombre de la mira"
+                    aria-label="Nombre para guardar la mira"
+                  />
+                  <button id="ch-save" class="btn-mini ch-save-btn" type="button">
+                    Guardar mira actual
+                  </button>
+                </div>
+                <ul id="ch-library-list" class="ch-saved-list"></ul>
+                <p id="ch-library-empty" class="ch-library-empty">
+                  Todavía no guardaste ninguna mira.
+                </p>
+              </section>
 
               <div class="ch-code-row">
                 <input

@@ -150,8 +150,8 @@ impl ExerciseState {
                     self.dynamic_cooldown = DYNAMIC_COOLDOWN;
                 }
                 ExerciseMode::Switching => {
-                    self.spawn_switch_target();
-                    self.refresh_switch_highlight();
+                    let respawn_slot = self.spawn_switch_target(removed.grid_slot);
+                    self.refresh_switch_highlight(respawn_slot);
                 }
                 ExerciseMode::Bounce => self.spawn_bounce_target(),
                 ExerciseMode::MicroCluster => self.spawn_micro_target(),

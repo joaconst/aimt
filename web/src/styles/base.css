@@ -9,14 +9,14 @@
   --ok: #22e58a;
 
   /* Menu & Pause Console Tokens */
-  --menu-bg: #0b0e14;
-  --menu-surface: #111620;
-  --menu-surface-hover: #151c28;
-  --menu-surface-active: #182030;
-  --menu-border: #1e2634;
-  --menu-border-strong: #2d384b;
-  --menu-ink: #f1f5f9;
-  --menu-muted: #8e9bad;
+  --menu-bg: #080b12;
+  --menu-surface: #0e141d;
+  --menu-surface-hover: #121a25;
+  --menu-surface-active: #16202e;
+  --menu-border: #1a2432;
+  --menu-border-strong: #2a3648;
+  --menu-ink: #f2f5fa;
+  --menu-muted: #8c99ab;
   --menu-accent: #ff4655;
   --menu-accent-hover: #ff5866;
   --menu-ok: #2dd4bf;

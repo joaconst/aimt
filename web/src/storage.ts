@@ -8,7 +8,18 @@ const STORAGE_SENS = "aimt_valorant_sens";
 const STORAGE_BESTS = "aimt_best_scores";
 const STORAGE_LAST = "aimt_last_sessions";
 const STORAGE_CH = "aimt_crosshair";
+const STORAGE_CH_LIBRARY = "aimt_crosshair_library";
 const STORAGE_DURATION = "aimt_session_duration";
+
+/** Hard cap for the named crosshair library. */
+export const MAX_SAVED_CROSSHAIRS = 24;
+
+export interface SavedCrosshair {
+  id: string;
+  name: string;
+  config: ValorantCrosshair;
+  savedAt: number;
+}
 
 /** Round lengths offered by the menu. */
 export const SESSION_DURATIONS = [30, 60] as const;
@@ -99,4 +110,74 @@ export function loadCrosshair(): ValorantCrosshair {
 
 export function saveCrosshair(config: ValorantCrosshair): void {
   localStorage.setItem(STORAGE_CH, JSON.stringify(config));
+}
+
+function newCrosshairId(): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+    return crypto.randomUUID();
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function persistCrosshairLibrary(library: SavedCrosshair[]): boolean {
+  try {
+    localStorage.setItem(STORAGE_CH_LIBRARY, JSON.stringify(library));
+    return true;
+  } catch {
+    // Private mode or quota: keep the library untouched instead of crashing.
+    return false;
+  }
+}
+
+export function loadCrosshairLibrary(): SavedCrosshair[] {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(STORAGE_CH_LIBRARY) || "[]");
+    if (!Array.isArray(raw)) return [];
+    return raw.flatMap((entry): SavedCrosshair[] => {
+      if (!entry || typeof entry !== "object") return [];
+      const record = entry as Record<string, unknown>;
+      const name = typeof record.name === "string" ? record.name.trim() : "";
+      if (!name) return [];
+      return [
+        {
+          id:
+            typeof record.id === "string" && record.id
+              ? record.id
+              : newCrosshairId(),
+          name: name.slice(0, 32),
+          config: normalizeCrosshair(record.config),
+          savedAt:
+            typeof record.savedAt === "number" && Number.isFinite(record.savedAt)
+              ? record.savedAt
+              : Date.now(),
+        },
+      ];
+    }).slice(0, MAX_SAVED_CROSSHAIRS);
+  } catch {
+    return [];
+  }
+}
+
+/** Adds a named copy of `config`; returns null when the library is full. */
+export function saveCrosshairToLibrary(
+  name: string,
+  config: ValorantCrosshair
+): SavedCrosshair | null {
+  const library = loadCrosshairLibrary();
+  if (library.length >= MAX_SAVED_CROSSHAIRS) return null;
+  const entry: SavedCrosshair = {
+    id: newCrosshairId(),
+    name: name.trim().slice(0, 32) || `Mira ${library.length + 1}`,
+    config: normalizeCrosshair(config),
+    savedAt: Date.now(),
+  };
+  library.unshift(entry);
+  return persistCrosshairLibrary(library) ? entry : null;
+}
+
+/** Removes a saved crosshair and returns the updated library. */
+export function deleteCrosshairFromLibrary(id: string): SavedCrosshair[] {
+  const library = loadCrosshairLibrary().filter((entry) => entry.id !== id);
+  persistCrosshairLibrary(library);
+  return library;
 }

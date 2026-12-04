@@ -4,6 +4,98 @@ import {
   type ValorantLineSettings,
 } from "./valorantCrosshair";
 
+function rgba(hex: string, alpha: number): string {
+  const value = Number.parseInt(hex.replace("#", ""), 16);
+  const r = (value >> 16) & 0xff;
+  const g = (value >> 8) & 0xff;
+  const b = value & 0xff;
+  return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, alpha))})`;
+}
+
+/** Paints a small, faithful preview of a crosshair into a canvas. */
+export function drawCrosshairPreview(
+  canvas: HTMLCanvasElement,
+  config: ValorantCrosshair,
+  size = 52
+): void {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(size * dpr);
+  canvas.height = Math.round(size * dpr);
+  canvas.style.width = `${size}px`;
+  canvas.style.height = `${size}px`;
+
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, size, size);
+
+  const lines = [config.inner, config.outer];
+  let extent = config.dot ? config.dotThickness / 2 : 8;
+  for (const line of lines) {
+    if (!line.show || line.thickness <= 0 || line.opacity <= 0) continue;
+    const vertical = line.linked ? line.length : line.vertical;
+    extent = Math.max(
+      extent,
+      line.offset + line.length + line.thickness / 2,
+      line.offset + vertical + line.thickness / 2
+    );
+  }
+  const scale = Math.max(0.2, Math.min(2, (size / 2 - 4) / Math.max(extent, 1)));
+  const cx = size / 2;
+  const cy = size / 2;
+  const color = colorHex(config);
+  const outlineWidth =
+    config.outlines && config.outlineThickness > 0 ? config.outlineThickness : 0;
+
+  const drawBox = (
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    opacity: number
+  ): void => {
+    if (width <= 0 || height <= 0) return;
+    if (outlineWidth > 0) {
+      const pad = outlineWidth;
+      ctx.fillStyle = rgba("#000000", config.outlineOpacity);
+      ctx.fillRect(
+        cx + (x - pad) * scale,
+        cy + (y - pad) * scale,
+        (width + pad * 2) * scale,
+        (height + pad * 2) * scale
+      );
+    }
+    ctx.fillStyle = rgba(color, opacity);
+    ctx.fillRect(
+      cx + x * scale,
+      cy + y * scale,
+      width * scale,
+      height * scale
+    );
+  };
+
+  const drawLine = (line: ValorantLineSettings): void => {
+    if (!line.show || line.thickness <= 0 || line.opacity <= 0) return;
+    const thickness = line.thickness;
+    const horizontal = line.length;
+    const vertical = line.linked ? line.length : line.vertical;
+    const gap = line.offset;
+
+    drawBox(-gap - horizontal, -thickness / 2, horizontal, thickness, line.opacity);
+    drawBox(gap, -thickness / 2, horizontal, thickness, line.opacity);
+    drawBox(-thickness / 2, -gap - vertical, thickness, vertical, line.opacity);
+    drawBox(-thickness / 2, gap, thickness, vertical, line.opacity);
+  };
+
+  drawLine(config.inner);
+  drawLine(config.outer);
+
+  if (config.dot && config.dotOpacity > 0) {
+    const dotSize = config.dotThickness;
+    drawBox(-dotSize / 2, -dotSize / 2, dotSize, dotSize, config.dotOpacity);
+  }
+}
+
 interface SegmentSet {
   top: HTMLDivElement;
   bottom: HTMLDivElement;

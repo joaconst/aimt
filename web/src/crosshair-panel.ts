@@ -1,6 +1,13 @@
-import type { CrosshairOverlay } from "./crosshair";
+import { drawCrosshairPreview, type CrosshairOverlay } from "./crosshair";
 import { byId } from "./dom";
-import { saveCrosshair } from "./storage";
+import {
+  deleteCrosshairFromLibrary,
+  loadCrosshairLibrary,
+  MAX_SAVED_CROSSHAIRS,
+  saveCrosshair,
+  saveCrosshairToLibrary,
+  type SavedCrosshair,
+} from "./storage";
 import {
   DEFAULT_CROSSHAIR,
   exportValorantCode,
@@ -30,6 +37,12 @@ export function setupCrosshairEditor(
   const chDotOpacity = byId<HTMLInputElement>("ch-dot-opacity");
   const chDotThickness = byId<HTMLInputElement>("ch-dot-thickness");
   const chOverrideError = byId<HTMLInputElement>("ch-override-error");
+
+  const chSaveName = byId<HTMLInputElement>("ch-save-name");
+  const chSave = byId<HTMLButtonElement>("ch-save");
+  const chLibraryCount = byId<HTMLSpanElement>("ch-library-count");
+  const chLibraryList = byId<HTMLUListElement>("ch-library-list");
+  const chLibraryEmpty = byId<HTMLElement>("ch-library-empty");
 
   const chInnerShow = byId<HTMLInputElement>("ch-inner-show");
   const chInnerLinked = byId<HTMLInputElement>("ch-inner-linked");
@@ -109,6 +122,11 @@ export function setupCrosshairEditor(
     [chOuterMoveMult, byId<HTMLOutputElement>("ch-outer-move-mult-out")],
     [chOuterFireMult, byId<HTMLOutputElement>("ch-outer-fire-mult-out")],
   ];
+
+  const savedDateFmt = new Intl.DateTimeFormat("es-AR", {
+    day: "2-digit",
+    month: "short",
+  });
 
   const num = (el: HTMLInputElement | HTMLSelectElement): number => Number(el.value);
 
@@ -277,17 +295,91 @@ export function setupCrosshairEditor(
     chCode.scrollLeft = 0;
   }
 
+  function applyCrosshairConfig(config: ValorantCrosshair): void {
+    chConfig = normalizeCrosshair(config);
+    writeCrosshairUi(chConfig);
+    crosshair.updateConfig(chConfig);
+    saveCrosshair(chConfig);
+    setCodeText(exportValorantCode(chConfig));
+  }
+
+  function loadSavedCrosshair(entry: SavedCrosshair): void {
+    applyCrosshairConfig(entry.config);
+    setChStatus(`Mira "${entry.name}" cargada.`, "ok");
+  }
+
+  function removeSavedCrosshair(entry: SavedCrosshair): void {
+    if (!window.confirm(`¿Eliminar la mira "${entry.name}"?`)) return;
+    deleteCrosshairFromLibrary(entry.id);
+    renderLibrary();
+    setChStatus(`Mira "${entry.name}" eliminada.`, "ok");
+  }
+
+  function renderLibrary(): void {
+    const library = loadCrosshairLibrary();
+    chLibraryCount.textContent = `${library.length}/${MAX_SAVED_CROSSHAIRS}`;
+    chLibraryList.textContent = "";
+    chLibraryEmpty.classList.toggle("hidden", library.length > 0);
+
+    for (const entry of library) {
+      const row = document.createElement("li");
+      row.className = "ch-saved";
+
+      const preview = document.createElement("canvas");
+      preview.className = "ch-saved-preview";
+      preview.setAttribute("aria-hidden", "true");
+      drawCrosshairPreview(preview, entry.config, 46);
+
+      const meta = document.createElement("div");
+      meta.className = "ch-saved-meta";
+      const name = document.createElement("strong");
+      name.textContent = entry.name;
+      const date = document.createElement("span");
+      date.textContent = savedDateFmt.format(new Date(entry.savedAt));
+      meta.append(name, date);
+
+      const actions = document.createElement("div");
+      actions.className = "ch-saved-actions";
+      const load = document.createElement("button");
+      load.type = "button";
+      load.className = "btn-mini";
+      load.textContent = "Cargar";
+      load.addEventListener("click", () => loadSavedCrosshair(entry));
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "ch-saved-delete";
+      remove.textContent = "×";
+      remove.setAttribute("aria-label", `Eliminar ${entry.name}`);
+      remove.title = `Eliminar ${entry.name}`;
+      remove.addEventListener("click", () => removeSavedCrosshair(entry));
+      actions.append(load, remove);
+
+      row.append(preview, meta, actions);
+      chLibraryList.append(row);
+    }
+  }
+
+  function saveCurrentCrosshair(): void {
+    const entry = saveCrosshairToLibrary(chSaveName.value, readCrosshairUi());
+    if (!entry) {
+      setChStatus(
+        `No se pudo guardar: límite de ${MAX_SAVED_CROSSHAIRS} miras o almacenamiento lleno.`,
+        "err"
+      );
+      return;
+    }
+    chSaveName.value = "";
+    renderLibrary();
+    setChStatus(`Mira "${entry.name}" guardada.`, "ok");
+  }
+
   function importCrosshairCode(): void {
     const result = parseValorantCode(chCode.value);
     if (!result.ok) {
       setChStatus(result.error, "err");
       return;
     }
-    chConfig = result.config;
-    writeCrosshairUi(chConfig);
-    crosshair.updateConfig(chConfig);
-    saveCrosshair(chConfig);
-    setCodeText(exportValorantCode(chConfig));
+    applyCrosshairConfig(result.config);
     setChStatus(
       result.warnings.length > 0 ? `Importado. ${result.warnings.join(" ")}` : "Código importado.",
       "ok"
@@ -308,11 +400,7 @@ export function setupCrosshairEditor(
   }
 
   function resetCrosshair(): void {
-    chConfig = normalizeCrosshair(DEFAULT_CROSSHAIR);
-    writeCrosshairUi(chConfig);
-    crosshair.updateConfig(chConfig);
-    saveCrosshair(chConfig);
-    setCodeText(exportValorantCode(chConfig));
+    applyCrosshairConfig(DEFAULT_CROSSHAIR);
     setChStatus("Mira restablecida.", "ok");
   }
 
@@ -328,8 +416,14 @@ export function setupCrosshairEditor(
     void exportCrosshairCode();
   });
   byId<HTMLButtonElement>("ch-reset").addEventListener("click", resetCrosshair);
+  chSave.addEventListener("click", saveCurrentCrosshair);
+  chSaveName.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      saveCurrentCrosshair();
+    }
+  });
 
-  writeCrosshairUi(chConfig);
-  setCodeText(exportValorantCode(chConfig));
-  saveCrosshair(chConfig);
+  applyCrosshairConfig(chConfig);
+  renderLibrary();
 }
