@@ -100,8 +100,9 @@ password: solo la función lee `REDIS_URL`.
    deployments viejos. Sin `REDIS_URL` la app funciona igual: la sección de
    amigos muestra el error y el resto del resumen no se toca. Para ver qué falta
    sin exponer valores: `GET /api/leaderboard?debug=1`.
-3. Para probar la API en local hace falta `npx vercel dev`; `npm run dev` solo
-   levanta Vite y `/api` no existe (la UI lo detecta y lo informa).
+3. Para probar la API en local hace falta `npx vercel dev` y un Redis local
+   (`REDIS_URL=redis://127.0.0.1:6379`); `npm run dev` solo levanta Vite y
+   `/api` no existe (la UI lo detecta y lo informa).
 
 El código de grupo tiene 8 caracteres del alfabeto
 `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (sin `0`, `O`, `1` ni `I`). El servidor

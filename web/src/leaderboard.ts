@@ -1,7 +1,7 @@
 import type { HudSnapshot } from "./types";
 
 /**
- * Friends leaderboard client: anonymous identity, group code and the tiny REST
+ * Friends leaderboard client: anonymous identity, group code and the tiny HTTP
  * wrapper around `/api/leaderboard`. No accounts: the device keeps a random
  * player id plus the display name the user typed once.
  */
