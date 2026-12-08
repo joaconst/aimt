@@ -18,6 +18,7 @@ El motor corre íntegramente en Rust (`wasm32-unknown-unknown`): cámara, físic
 - **Arena nocturna teal** con cielo abierto sobre el muro trasero: fondo 100% procedural, sin texturas externas.
 - **Audio procedural** (Web Audio API) con **cinco perfiles** elegibles en Ajustes: `Actual` (el de siempre), `Satisfactorio` (click seco; impacto con pop cristalino + ding + grave y pitch que sube con la racha), `Competitivo` (ding de headshot seco, sin cola ni melodía), `ASMR / Tacto` (clicks y tics suaves, sin tono) y `Grave` (sub-grave contundente). Incluye **volumen maestro** persistido. Los impactos son solo sonido: no hay punto azul de hit.
 - **Color de los blancos**: los objetivos se pueden pintar con los 8 presets de Valorant (los mismos del color de la mira, rojo por defecto). La urgencia de Reflejos/Dynamic Click/Angle Hold se lee por brillo y en Switching el bot activo se resalta sobre el mismo tono, así el color elegido no rompe ninguna lectura.
+- **Ranking de amigos por grupo**: al terminar cada ronda, y desde la pestaña **Amigos** del menú, ves la tabla de tu grupo para ese modo y duración, con tu fila resaltada y la distancia al primero. Sin cuentas: un id anónimo por dispositivo + el nombre que elegís una vez, y un **código de grupo de 8 caracteres** que se comparte con un link `?g=CODE`. Guarda solo el mejor puntaje de cada jugador en Upstash Redis (`ZADD ... GT`).
 
 ## Requisitos
 
@@ -62,17 +63,19 @@ npm run wasm
 El paquete WASM de `web/src/wasm/` se commitea al repo, así Vercel no necesita
 Rust. Hay dos configuraciones válidas:
 
-**Opción recomendada (Root Directory = `web`)**
+**Opción actual (Root Directory = raíz del repo)**
+- Dejá el Root Directory en `./`.
+- Vercel usa el `vercel.json` raíz: instala `web/`, compila con `build:vercel`,
+  publica `web/dist` y despliega `api/leaderboard.ts` como función serverless.
+- Es la configuración que necesita el ranking de amigos.
+
+**Opción con Root Directory = `web`**
 - **Root Directory:** `web`
 - **Build Command:** `npm run build:vercel` (solo `tsc + vite`, sin `wasm-pack`)
 - **Output Directory:** `dist`
 - Vercel usa `web/vercel.json`.
-
-**Opción desde la raíz del repo**
-- Dejá el Root Directory en la raíz.
-- Vercel usa el `vercel.json` raíz: instala `web/`, compila con `build:vercel`
-  y publica `web/dist`.
-- No requiere tocar el dashboard.
+- Para que el ranking funcione hay que mover `api/leaderboard.ts` a
+  `web/api/leaderboard.ts`.
 
 Si cambiás el motor Rust, regenerá y commiteá el WASM antes de pushear:
 
@@ -82,6 +85,31 @@ npm run wasm
 npm run build:vercel
 git add src/wasm
 ```
+
+### Ranking de amigos (Upstash Redis)
+
+La tabla vive en una función serverless (`api/leaderboard.ts`) y un Redis de
+Upstash. El front estático nunca ve el token.
+
+1. En Vercel → **Marketplace** → **Upstash Redis** (plan free) → conectalo al
+   proyecto. La integración inyecta `UPSTASH_REDIS_REST_URL` y
+   `UPSTASH_REDIS_REST_TOKEN`; el código también acepta los nombres de Vercel KV
+   (`KV_REST_API_URL` / `KV_REST_API_TOKEN`).
+2. Redeploy. Sin esas variables la app funciona igual: la sección de amigos
+   muestra el error y el resto del resumen no se toca.
+3. Para probar la API en local hace falta `npx vercel dev`; `npm run dev` solo
+   levanta Vite y `/api` no existe (la UI lo detecta y lo informa).
+
+El código de grupo tiene 8 caracteres del alfabeto
+`ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (sin `0`, `O`, `1` ni `I`). El servidor
+valida modo, duración, nombre y números con topes de sanidad, y aplica un rate
+limit por IP.
+
+> **Nota sobre trampas**: el puntaje lo calcula el motor WASM en el navegador,
+> así que alguien con devtools puede enviar un número inventado. Los topes y el
+> rate limit frenan el spam y los valores absurdos, pero no prueban que la ronda
+> existió. Para un grupo de amigos es el trade-off asumido; validar de verdad
+> requeriría replay o el motor corriendo en el servidor.
 
 ## Tests
 
@@ -154,6 +182,7 @@ El editor usa el modelo de Valorant y solo permite valores que existen en el jue
 
 ```
 aimt/
+├── api/leaderboard.ts          # Ranking de amigos (Upstash Redis sobre REST)
 ├── crates/aim-engine/          # Motor Rust
 │   └── src/
 │       ├── camera.rs           # Cámara Valorant 1:1
@@ -187,6 +216,8 @@ aimt/
     │   ├── summary.ts          # Resumen, deltas y récord
     │   ├── history.ts          # Historial de sesiones por modo (localStorage)
     │   ├── progress.ts         # Gráfico SVG de progreso con tabs y hover
+    │   ├── leaderboard.ts      # Identidad anónima, grupo y API del ranking
+    │   ├── friends-panel.ts    # Tabla de amigos (resumen y pestaña del menú)
     │   ├── session-stats.ts    # Stats compartidas entre resumen e historial
     │   ├── storage.ts          # Bests, sesiones, sensibilidad, mira y ajustes
     │   ├── badges.ts           # Badges de mejores marcas
@@ -202,7 +233,7 @@ aimt/
     │   ├── labels.ts           # Nombres de modos
     │   ├── dom.ts              # Helpers de DOM
     │   ├── style.css           # Entry con `@import`
-    │   ├── styles/             # base, hud, menu, progress y summary
+    │   ├── styles/             # base, hud, menu, friends, progress y summary
     │   └── wasm/               # Generado por `npm run wasm`
     └── package.json
 ```
@@ -212,6 +243,7 @@ aimt/
 - El cronómetro y las estadísticas arrancan con el primer impacto: antes de eso podés disparar sin penalización y el reloj sigue en la duración elegida.
 - El resumen compara cada métrica contra la última sesión guardada de ese modo y duración; la primera vez muestra `-` y el badge `NUEVO RÉCORD` aparece solo si superás tu mejor marca de esa duración.
 - `docs/ROADMAP.md` concentra el backlog de polish; `docs/implementation_plan.md` y `docs/implementation_view_plan.md` son las notas de diseño originales.
+- El ranking no usa cuentas: `aimt_player_id` es un UUID aleatorio del dispositivo, `aimt_player_name` el nombre elegido y `aimt_group` el código activo. El grupo se comparte con el link `?g=CODE` o dictando el código; salir del grupo y crear otro genera un código nuevo.
 - El gráfico de progreso guarda las últimas 40 sesiones de cada modo en `localStorage` (`aimt_history`); no sale del navegador.
 - `web/src/wasm/` es generado por `wasm-pack` y se versiona para que Vercel no necesite Rust; después de tocar el motor hay que regenerarlo con `npm run wasm` y commitearlo.
 - Si editás Rust con `npm run dev` ya corriendo, Vite no recompila el WASM: reiniciá el dev server (o corré `npm run wasm`) para ver los cambios.

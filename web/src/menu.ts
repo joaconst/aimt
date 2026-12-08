@@ -3,13 +3,17 @@ import { MODE_LABELS } from "./labels";
 import type { HudSnapshot } from "./types";
 import type { AimEngine } from "./wasm/aim_engine";
 
-/** Wires the Ejercicios / Mira / Ajustes tabs and selects the modes panel. */
-export function setupMenuTabs(): void {
+/** Wires the Ejercicios / Amigos / Mira / Ajustes tabs and selects one panel. */
+export function setupMenuTabs(
+  initialTab = "modes",
+  onSelect?: (target: string) => void
+): void {
   const tabButtons = Array.from(
     document.querySelectorAll<HTMLButtonElement>(".menu-tab[data-tab-target]")
   );
   const tabPanels: Record<string, HTMLElement> = {
     modes: byId<HTMLElement>("tab-modes"),
+    friends: byId<HTMLElement>("tab-friends"),
     crosshair: byId<HTMLElement>("tab-crosshair"),
     settings: byId<HTMLElement>("tab-settings"),
   };
@@ -23,12 +27,13 @@ export function setupMenuTabs(): void {
     for (const [name, panel] of Object.entries(tabPanels)) {
       panel.classList.toggle("hidden", name !== target);
     }
+    onSelect?.(target);
   }
 
   for (const btn of tabButtons) {
     btn.addEventListener("click", () => selectTab(btn.dataset.tabTarget || "modes"));
   }
-  selectTab("modes");
+  selectTab(tabPanels[initialTab] ? initialTab : "modes");
 }
 
 /** Reflects the live round into the menu: pause banner + primary CTA. */

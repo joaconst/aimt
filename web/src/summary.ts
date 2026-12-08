@@ -1,5 +1,6 @@
 import { refreshBestBadges } from "./badges";
 import { byId } from "./dom";
+import { mountFriendsPanel } from "./friends-panel";
 import { recordHudSession } from "./history";
 import { isTrackingMode, MODE_LABELS } from "./labels";
 import { createProgressPanel, type ProgressPanel } from "./progress";
@@ -145,6 +146,13 @@ export function renderSummary(hud: HudSnapshot, menuDuration = hud.duration): vo
     });
   }
   summaryProgress.render(hud.mode, duration);
+
+  // Uploads the round (best score only) and reads the friends board for this
+  // exact mode + duration. Failures stay local to this section.
+  mountFriendsPanel(byId<HTMLElement>("sum-friends"), hud.mode, duration, {
+    submit: hud,
+    limit: 5,
+  });
 
   menuOverlay.classList.add("hidden");
   summaryModal.classList.remove("hidden");

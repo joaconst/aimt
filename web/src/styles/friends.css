@@ -1,0 +1,391 @@
+/* =========================================================
+   Friends leaderboard — post-round summary + menu tab
+   ========================================================= */
+
+.friends-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* Summary: compact card under the stats grid. */
+.friends-host .friends-panel {
+  margin-top: 14px;
+  padding: 12px 13px;
+  background:
+    linear-gradient(135deg, rgba(255, 70, 85, 0.04), transparent 55%),
+    rgba(8, 11, 18, 0.6);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  gap: 9px;
+}
+
+/* Menu: the panel is the tab body, so it needs no extra frame. */
+#tab-friends .friends-panel {
+  gap: 14px;
+}
+
+.friends-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.friends-title {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--menu-muted);
+}
+
+#tab-friends .friends-title {
+  font-family: "Sora", "Segoe UI", system-ui, sans-serif;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  text-transform: none;
+  color: var(--menu-ink);
+}
+
+.friends-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  background: var(--menu-surface);
+  border: 1px solid var(--menu-border-strong);
+  border-radius: 4px;
+  color: var(--menu-ink);
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  cursor: pointer;
+  transition:
+    border-color 0.12s ease,
+    color 0.12s ease;
+}
+
+.friends-chip:hover {
+  border-color: var(--menu-accent);
+  color: #ffffff;
+}
+
+.friends-count {
+  font-size: 10px;
+  color: var(--menu-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.friends-mode {
+  padding: 2px 7px;
+  border: 1px solid var(--menu-border);
+  border-radius: 3px;
+  background: var(--menu-bg);
+  color: var(--menu-muted);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.friends-hint {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--menu-muted);
+}
+
+.friends-or {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--menu-muted);
+}
+
+.friends-or::before,
+.friends-or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--menu-border);
+}
+
+/* Forms */
+
+.friends-onboard {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.friends-form,
+.friends-join-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.friends-join-row .friends-field {
+  flex: 1;
+  min-width: 120px;
+}
+
+.friends-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--menu-muted);
+}
+
+.friends-input {
+  height: 32px;
+  width: 100%;
+  padding: 0 10px;
+  background: var(--menu-bg);
+  border: 1px solid var(--menu-border);
+  border-radius: 4px;
+  color: var(--menu-ink);
+  font-family: inherit;
+  font-size: 12px;
+  letter-spacing: normal;
+  text-transform: none;
+  user-select: text;
+}
+
+.friends-input:focus {
+  outline: none;
+  border-color: var(--menu-accent);
+  box-shadow: 0 0 0 1px rgba(255, 70, 85, 0.35);
+}
+
+.friends-input::placeholder {
+  color: #4f5d70;
+  letter-spacing: 0.06em;
+}
+
+.friends-code-input {
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  font-size: 13px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+/* Buttons */
+
+.friends-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease,
+    color 0.12s ease,
+    opacity 0.12s ease;
+}
+
+.friends-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.friends-btn--primary {
+  background: var(--menu-accent);
+  color: #ffffff;
+}
+
+.friends-btn--primary:hover:not(:disabled) {
+  background: var(--menu-accent-hover);
+}
+
+.friends-btn--ghost {
+  background: var(--menu-surface);
+  border-color: var(--menu-border-strong);
+  color: var(--menu-ink);
+}
+
+.friends-btn--ghost:hover:not(:disabled) {
+  background: var(--menu-surface-hover);
+  border-color: #415069;
+}
+
+.friends-btn--danger {
+  background: transparent;
+  color: var(--menu-muted);
+}
+
+.friends-btn--danger:hover:not(:disabled) {
+  color: var(--menu-accent);
+}
+
+.friends-refresh {
+  margin-left: auto;
+  min-height: 24px;
+  padding: 0 9px;
+  font-size: 10px;
+}
+
+/* Board */
+
+.friends-board {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.friends-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.friends-row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+
+.friends-row.is-me {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 70, 85, 0.16),
+    rgba(255, 70, 85, 0.02)
+  );
+  border-color: rgba(255, 70, 85, 0.5);
+}
+
+.friends-rank {
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--menu-muted);
+  text-align: right;
+}
+
+.friends-row:nth-child(1) .friends-rank {
+  color: #f5c26b;
+}
+
+.friends-row:nth-child(2) .friends-rank {
+  color: #cfd8e6;
+}
+
+.friends-row:nth-child(3) .friends-rank {
+  color: #d9956a;
+}
+
+.friends-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--menu-ink);
+}
+
+.friends-score {
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--menu-ink);
+}
+
+.friends-row.is-me .friends-score {
+  color: #ffffff;
+}
+
+.friends-note {
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--menu-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.friends-note--warn {
+  color: #ffb3ba;
+}
+
+.friends-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Loading + error */
+
+.friends-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.friends-skeleton {
+  display: block;
+  height: 30px;
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.05),
+    rgba(255, 255, 255, 0.09),
+    rgba(255, 255, 255, 0.05)
+  );
+  background-size: 200% 100%;
+  animation: friends-shimmer 1.2s ease-in-out infinite;
+}
+
+@keyframes friends-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+.friends-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.friends-error-text {
+  font-size: 11px;
+  font-weight: 600;
+  color: #ff8f99;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .friends-skeleton {
+    animation: none;
+  }
+}

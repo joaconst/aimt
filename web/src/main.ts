@@ -7,7 +7,9 @@ import { CrosshairOverlay } from "./crosshair";
 import { refreshBestBadges } from "./badges";
 import { setupCrosshairEditor } from "./crosshair-panel";
 import { byId } from "./dom";
+import { mountFriendsPanel } from "./friends-panel";
 import { createHudController } from "./hud";
+import { consumeInviteFromUrl } from "./leaderboard";
 import { createMenuSync, setupMenuTabs } from "./menu";
 import { createProgressPanel } from "./progress";
 import {
@@ -39,7 +41,27 @@ async function bootstrap(): Promise<void> {
   const peekHudEl = document.getElementById("peek-hud")!;
   const lockHintEl = document.getElementById("lock-hint")!;
 
-  setupMenuTabs();
+  let sessionDuration: SessionDuration = loadDuration();
+  let currentMode = "aim_grid";
+
+  const inviteCode = consumeInviteFromUrl();
+  const friendsPanelEl = byId<HTMLElement>("tab-friends");
+
+  function renderFriendsMenu(): void {
+    mountFriendsPanel(friendsPanelEl, currentMode, sessionDuration, {
+      limit: 10,
+      showMode: true,
+    });
+  }
+
+  /** Refetches only while the Amigos tab is the visible one. */
+  function refreshFriendsMenu(): void {
+    if (!friendsPanelEl.classList.contains("hidden")) renderFriendsMenu();
+  }
+
+  setupMenuTabs(inviteCode ? "friends" : "modes", (tab) => {
+    if (tab === "friends") renderFriendsMenu();
+  });
   const syncMenuState = createMenuSync(engine);
 
   const sensInput = byId<HTMLInputElement>("sens-input");
@@ -49,8 +71,6 @@ async function bootstrap(): Promise<void> {
   const durationButtons = Array.from(
     document.querySelectorAll<HTMLButtonElement>(".duration-option")
   );
-
-  let sessionDuration: SessionDuration = loadDuration();
 
   function updateDurationUI(): void {
     for (const btn of durationButtons) {
@@ -98,7 +118,6 @@ async function bootstrap(): Promise<void> {
 
   const hud = createHudController(crosshair);
 
-  let currentMode = "aim_grid";
   let firingPulse = 0;
 
   const progressToggle = byId<HTMLButtonElement>("progress-toggle");
@@ -168,6 +187,7 @@ async function bootstrap(): Promise<void> {
       syncDuration();
       refreshBestBadges(next);
       refreshModeProgress();
+      refreshFriendsMenu();
     });
   }
 
@@ -185,6 +205,7 @@ async function bootstrap(): Promise<void> {
       engine.render_idle();
       syncMenuState();
       refreshModeProgress();
+      refreshFriendsMenu();
     });
   }
 
@@ -218,6 +239,7 @@ async function bootstrap(): Promise<void> {
     engine.render_idle();
     syncMenuState();
     refreshModeProgress();
+    refreshFriendsMenu();
   });
 
   engine.set_mode(currentMode, true);

@@ -170,6 +170,17 @@
               Ejercicios <span class="tab-count">16</span>
             </button>
             <button
+              id="tab-btn-friends"
+              class="menu-tab"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="tab-friends"
+              data-tab-target="friends"
+            >
+              Amigos
+            </button>
+            <button
               id="tab-btn-crosshair"
               class="menu-tab"
               type="button"
@@ -388,6 +399,13 @@
                 </section>
               </div>
             </section>
+
+            <section
+              id="tab-friends"
+              class="tab-panel hidden"
+              role="tabpanel"
+              aria-labelledby="tab-btn-friends"
+            ></section>
 
             <section
               id="tab-crosshair"
@@ -717,6 +735,11 @@
               >
             </div>
           </div>
+          <section
+            id="sum-friends"
+            class="friends-host"
+            aria-label="Ranking de amigos"
+          ></section>
           <p id="sum-peek-line" class="summary-compare-note hidden"></p>
           <section
             id="sum-progress"

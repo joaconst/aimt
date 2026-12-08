@@ -8,6 +8,11 @@ web/dist/
 # Local backups
 /BACKUP/
 
+# Local env + Vercel CLI
+.env
+.env*.local
+.vercel/
+
 # OS / editor junk
 .DS_Store
 Thumbs.db
