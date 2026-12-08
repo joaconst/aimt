@@ -13,6 +13,7 @@ export const aimengine_set_counter_strafe: (a: number, b: number) => void;
 export const aimengine_set_duration: (a: number, b: number) => void;
 export const aimengine_set_mode: (a: number, b: number, c: number, d: number) => void;
 export const aimengine_set_sensitivity: (a: number, b: number) => void;
+export const aimengine_set_target_color: (a: number, b: number, c: number, d: number) => void;
 export const aimengine_start_session: (a: number) => void;
 export const aimengine_tick: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
 export const __wbindgen_malloc: (a: number, b: number) => number;

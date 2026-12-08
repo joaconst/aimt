@@ -19,6 +19,10 @@ mod tracking;
 
 pub const DEFAULT_SESSION_DURATION: f32 = 60.0;
 
+/// Default target tint (the arena's red bots). The renderer and the UI share
+/// this starting colour; players can repaint the targets from the menu.
+pub const TARGET_DEFAULT_COLOR: Vec3 = Vec3::new(0.98, 0.27, 0.34);
+
 /// Variety: many targets at mixed distances/sizes, instantly refilled on hit.
 const VARIETY_INITIAL: usize = 6;
 const VARIETY_MAX_ALIVE: usize = 12;
@@ -386,6 +390,9 @@ pub struct ExerciseState {
     clock: f32,
     pub duration: f32,
     pub targets: Vec<Target>,
+    /// Player-chosen tint for the targets. A rendering preference, so it
+    /// survives `reset_session`/`setup_mode` instead of resetting with a round.
+    pub target_color: Vec3,
     pub walls: Vec<Aabb>,
     pub impacts: Vec<ImpactMarker>,
     pub rng: XorShift64,
@@ -441,6 +448,7 @@ impl ExerciseState {
             clock: 0.0,
             duration: DEFAULT_SESSION_DURATION,
             targets: Vec::new(),
+            target_color: TARGET_DEFAULT_COLOR,
             walls: Vec::new(),
             impacts: Vec::new(),
             rng: XorShift64::new(seed),
@@ -495,6 +503,16 @@ impl ExerciseState {
         if self.elapsed > self.duration {
             self.elapsed = self.duration;
         }
+    }
+
+    /// Paints the targets. Kept palette-agnostic: the UI owns the Valorant
+    /// preset list and passes the matching RGB.
+    pub fn set_target_color(&mut self, color: Vec3) {
+        self.target_color = Vec3::new(
+            color.x.clamp(0.0, 1.0),
+            color.y.clamp(0.0, 1.0),
+            color.z.clamp(0.0, 1.0),
+        );
     }
 
     pub fn reset_session(&mut self) {

@@ -96,6 +96,16 @@ export class AimEngine {
     set_sensitivity(sensitivity) {
         wasm.aimengine_set_sensitivity(this.__wbg_ptr, sensitivity);
     }
+    /**
+     * Tints the targets (bots). Components are clamped to 0..1; the UI passes
+     * the Valorant preset colour it picked.
+     * @param {number} r
+     * @param {number} g
+     * @param {number} b
+     */
+    set_target_color(r, g, b) {
+        wasm.aimengine_set_target_color(this.__wbg_ptr, r, g, b);
+    }
     start_session() {
         wasm.aimengine_start_session(this.__wbg_ptr);
     }

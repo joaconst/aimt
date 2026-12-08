@@ -2,6 +2,7 @@ import "./style.css";
 import init, { AimEngine } from "./wasm/aim_engine";
 import { RawInputController } from "./input";
 import { SoundEngine } from "./audio";
+import { setupAudioSettings } from "./audio-settings";
 import { CrosshairOverlay } from "./crosshair";
 import { refreshBestBadges } from "./badges";
 import { setupCrosshairEditor } from "./crosshair-panel";
@@ -18,6 +19,7 @@ import {
   type SessionDuration,
 } from "./storage";
 import { renderSummary } from "./summary";
+import { setupTargetColor } from "./target-color";
 import type { HudSnapshot, TickResult } from "./types";
 
 async function bootstrap(): Promise<void> {
@@ -187,6 +189,8 @@ async function bootstrap(): Promise<void> {
   }
 
   setupCrosshairEditor(crosshair, initialCrosshair);
+  setupAudioSettings(sound);
+  setupTargetColor(engine);
 
   playBtn.addEventListener("click", () => {
     void input.requestLock();

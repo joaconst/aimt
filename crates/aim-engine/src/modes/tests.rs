@@ -1300,3 +1300,21 @@ fn range_clears_the_wall_and_finishes_the_session() {
         "clearing the last bot must finish the session"
     );
 }
+
+#[test]
+fn target_color_is_clamped_and_survives_round_resets() {
+    let mut state = ExerciseState::new(11);
+    state.setup_mode(ExerciseMode::Switching, true);
+    assert_eq!(state.target_color, TARGET_DEFAULT_COLOR);
+
+    state.set_target_color(Vec3::new(1.6, -0.4, 0.5));
+    assert_eq!(state.target_color, Vec3::new(1.0, 0.0, 0.5));
+
+    state.reset_session();
+    state.setup_mode(ExerciseMode::AimGrid, true);
+    assert_eq!(
+        state.target_color,
+        Vec3::new(1.0, 0.0, 0.5),
+        "repainting targets is a preference, not round progress"
+    );
+}

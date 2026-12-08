@@ -91,6 +91,12 @@ impl AimEngine {
         self.state.duration
     }
 
+    /// Tints the targets (bots). Components are clamped to 0..1; the UI passes
+    /// the Valorant preset colour it picked.
+    pub fn set_target_color(&mut self, r: f32, g: f32, b: f32) {
+        self.state.set_target_color(Vec3::new(r, g, b));
+    }
+
     pub fn start_session(&mut self) {
         self.state.start_session();
     }

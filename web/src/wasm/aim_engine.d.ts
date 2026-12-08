@@ -27,6 +27,11 @@ export class AimEngine {
      * Updates Valorant sensitivity directly without arbitrary scaling factors.
      */
     set_sensitivity(sensitivity: number): void;
+    /**
+     * Tints the targets (bots). Components are clamped to 0..1; the UI passes
+     * the Valorant preset colour it picked.
+     */
+    set_target_color(r: number, g: number, b: number): void;
     start_session(): void;
     /**
      * Advances one frame: applies raw mouse deltas (dx, dy), steps A-D physics,
@@ -51,6 +56,7 @@ export interface InitOutput {
     readonly aimengine_set_duration: (a: number, b: number) => void;
     readonly aimengine_set_mode: (a: number, b: number, c: number, d: number) => void;
     readonly aimengine_set_sensitivity: (a: number, b: number) => void;
+    readonly aimengine_set_target_color: (a: number, b: number, c: number, d: number) => void;
     readonly aimengine_start_session: (a: number) => void;
     readonly aimengine_tick: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
     readonly __wbindgen_malloc: (a: number, b: number) => number;

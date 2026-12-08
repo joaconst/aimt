@@ -16,7 +16,8 @@ El motor corre íntegramente en Rust (`wasm32-unknown-unknown`): cámara, físic
 - **HUD en tiempo real** y **resumen por ronda con deltas** porcentuales contra la sesión anterior de ese modo y duración, badge de `NUEVO RÉCORD`, mejores marcas en `localStorage` (separadas por duración) y **editor de mira compatible con Valorant** (import/export de códigos, ajustes que existen en el juego y **biblioteca de miras guardadas** con nombre, preview, carga y borrado).
 - **Gráfico de progreso por modo**: al terminar cada ronda el resumen muestra la evolución de puntos, precisión, aciertos y la stat propia del modo (reacción, deadzone, racha o tracking), con lectura al pasar el mouse. Desde el menú se puede abrir el mismo gráfico con **Ver progreso** para el ejercicio seleccionado. Guarda las últimas 40 sesiones de cada modo y duración.
 - **Arena nocturna teal** con cielo abierto sobre el muro trasero: fondo 100% procedural, sin texturas externas.
-- **Audio procedural** (Web Audio API): disparo, impacto, fallo y penalización por movimiento. Los impactos son solo sonido: no hay punto azul de hit.
+- **Audio procedural** (Web Audio API) con **cinco perfiles** elegibles en Ajustes: `Actual` (el de siempre), `Satisfactorio` (click seco; impacto con pop cristalino + ding + grave y pitch que sube con la racha), `Competitivo` (ding de headshot seco, sin cola ni melodía), `ASMR / Tacto` (clicks y tics suaves, sin tono) y `Grave` (sub-grave contundente). Incluye **volumen maestro** persistido. Los impactos son solo sonido: no hay punto azul de hit.
+- **Color de los blancos**: los objetivos se pueden pintar con los 8 presets de Valorant (los mismos del color de la mira, rojo por defecto). La urgencia de Reflejos/Dynamic Click/Angle Hold se lee por brillo y en Switching el bot activo se resalta sobre el mismo tono, así el color elegido no rompe ninguna lectura.
 
 ## Requisitos
 
@@ -91,7 +92,7 @@ cargo test
 cargo check --target wasm32-unknown-unknown
 ```
 
-Los tests cubren la cámara 1:1 (360°, clamp de pitch, FOV vertical), raycast rayo-esfera/rayo-AABB, oclusión de cobertura, física de counter-strafe, scoring de los modos, spawns aleatorios con separación mínima en Reflejos, altura de cabeza y no-repetición del Headhunter, layout, tamaño aparente y despeje del piso del 3×3, cap y respawn de Variety sin solapamiento en pantalla, rango vertical de Variety sin atravesar el piso, crecimiento/cap/puntos de Grow, ausencia de marcador visual en impactos, TTL de reflejos, y en Angle Hold: spawn oculto detrás del cover, disparo bloqueado por la pared, cruce visible de lado a lado, registro de reacción, penalización por completar el cruce sin disparo, respawn, lados de entrada aleatorios y aparición sin cue de audio. También cubre que Variety y Grow nunca spawnean detrás de la geometría del fondo y que mantienen la arena poblada bajo fuego sostenido, la independencia del score de tracking respecto del refresh rate, que Switching usa slots únicos a una sola profundidad y no respawnea en el slot recién limpiado, y que la duración configurable termina la ronda en el tiempo elegido y se clampa a un rango seguro.
+Los tests cubren la cámara 1:1 (360°, clamp de pitch, FOV vertical), raycast rayo-esfera/rayo-AABB, oclusión de cobertura, física de counter-strafe, scoring de los modos, spawns aleatorios con separación mínima en Reflejos, altura de cabeza y no-repetición del Headhunter, layout, tamaño aparente y despeje del piso del 3×3, cap y respawn de Variety sin solapamiento en pantalla, rango vertical de Variety sin atravesar el piso, crecimiento/cap/puntos de Grow, ausencia de marcador visual en impactos, TTL de reflejos, y en Angle Hold: spawn oculto detrás del cover, disparo bloqueado por la pared, cruce visible de lado a lado, registro de reacción, penalización por completar el cruce sin disparo, respawn, lados de entrada aleatorios y aparición sin cue de audio. También cubre que Variety y Grow nunca spawnean detrás de la geometría del fondo y que mantienen la arena poblada bajo fuego sostenido, la independencia del score de tracking respecto del refresh rate, que Switching usa slots únicos a una sola profundidad y no respawnea en el slot recién limpiado, y que la duración configurable termina la ronda en el tiempo elegido y se clampa a un rango seguro. Suma además el color de los blancos: se clampa y sobrevive a los resets de ronda, junto con el tinte de los objetivos (brillo por urgencia y resaltado de Switching).
 
 ## Controles
 
@@ -165,13 +166,14 @@ aimt/
 │       │   ├── shooting.rs     # Disparos, impactos y scoring
 │       │   ├── tracking.rs     # Modo Tracking
 │       │   ├── reactive.rs     # Modo Reactive Track
-│       │   └── tests.rs        # Tests del motor (39)
+│       │   └── tests.rs        # Tests del motor (42)
 │       ├── renderer/           # Renderer WebGL2 (glow)
 │       │   ├── mod.rs          # Entrada y frame
 │       │   ├── shaders.rs      # Shaders GLSL
 │       │   ├── materials.rs    # Materiales y colores
 │       │   ├── mesh.rs         # Geometría
 │       │   └── uniforms.rs     # Uniforms por frame
+│       ├── visuals.rs          # Tintes de objetivos (brillo/urgencia, highlight)
 │       ├── wasm_api.rs         # API wasm-bindgen `AimEngine`
 │       └── lib.rs              # Módulos públicos
 ├── docs/                       # Roadmap y planes de implementación
@@ -186,10 +188,14 @@ aimt/
     │   ├── history.ts          # Historial de sesiones por modo (localStorage)
     │   ├── progress.ts         # Gráfico SVG de progreso con tabs y hover
     │   ├── session-stats.ts    # Stats compartidas entre resumen e historial
-    │   ├── storage.ts          # Bests, sesiones, sensibilidad y mira
+    │   ├── storage.ts          # Bests, sesiones, sensibilidad, mira y ajustes
     │   ├── badges.ts           # Badges de mejores marcas
     │   ├── crosshair-panel.ts  # Editor de mira
-    │   ├── audio.ts            # SFX procedurales
+    │   ├── audio.ts            # Motor de SFX: contexto, volumen y scheduling
+    │   ├── audio-settings.ts   # Tarjetas de perfil, volumen y preview
+    │   ├── sfx-profiles.ts     # Voces de cada perfil de sonido
+    │   ├── sound-profiles.ts   # Lista de perfiles (fuente única)
+    │   ├── target-color.ts     # Swatches de color de los blancos
     │   ├── crosshair.ts        # Renderer de la mira
     │   ├── valorantCrosshair.ts # Modelo, límites, parser y serializer de códigos
     │   ├── types.ts            # Tipos compartidos (HUD, tick)

@@ -618,8 +618,9 @@
   color: var(--menu-muted);
 }
 
-/* Crosshair Tab */
-.crosshair-bar {
+/* Crosshair + settings tabs */
+.crosshair-bar,
+.settings-bar {
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -987,6 +988,116 @@ details[open] > summary.ch-group-title::after {
   cursor: pointer;
 }
 
+/* Settings tab */
+.settings-bar .ch-fields {
+  grid-template-columns: 1fr;
+}
+
+.settings-hint {
+  margin: -2px 0 0;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--menu-muted);
+}
+
+.sound-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.sound-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 10px;
+  text-align: left;
+  background: var(--menu-bg);
+  border: 1px solid var(--menu-border);
+  border-radius: var(--menu-radius);
+  color: var(--menu-muted);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition:
+    border-color 0.12s ease,
+    background-color 0.12s ease,
+    color 0.12s ease;
+}
+
+.sound-card:hover {
+  border-color: var(--menu-border-strong);
+  color: var(--menu-ink);
+}
+
+.sound-card:focus-visible {
+  outline: 2px solid var(--menu-accent);
+  outline-offset: 1px;
+}
+
+.sound-card.active {
+  border-color: var(--menu-accent);
+  background:
+    linear-gradient(135deg, rgba(255, 70, 85, 0.14), rgba(255, 70, 85, 0.03)),
+    var(--menu-bg);
+  color: var(--menu-ink);
+}
+
+.sound-card-label {
+  font-family: "Sora", "Segoe UI", system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--menu-ink);
+}
+
+.sound-card.active .sound-card-label {
+  color: #ffffff;
+}
+
+.sound-card-blurb {
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--menu-muted);
+}
+
+/* Odd count (5 profiles): let the last card close the row. */
+.sound-card:last-child:nth-child(odd) {
+  grid-column: span 2;
+}
+
+.target-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.target-swatch {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  background: var(--swatch, #ffffff);
+  border: 1px solid rgba(0, 0, 0, 0.5);
+  border-radius: 6px;
+  cursor: pointer;
+  transition:
+    transform 0.12s ease,
+    box-shadow 0.12s ease;
+}
+
+.target-swatch:hover {
+  transform: translateY(-1px);
+}
+
+.target-swatch:focus-visible {
+  outline: 2px solid var(--menu-accent);
+  outline-offset: 2px;
+}
+
+.target-swatch.active {
+  box-shadow: 0 0 0 2px #ffffff;
+  transform: scale(1.06);
+}
+
 /* Footer */
 .menu-footer {
   padding: 14px 24px 16px;
@@ -1110,6 +1221,14 @@ details[open] > summary.ch-group-title::after {
 
   .ch-fields {
     grid-template-columns: 1fr;
+  }
+
+  .sound-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .sound-card:last-child:nth-child(odd) {
+    grid-column: auto;
   }
 
   .arena-stage-hint {

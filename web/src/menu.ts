@@ -3,7 +3,7 @@ import { MODE_LABELS } from "./labels";
 import type { HudSnapshot } from "./types";
 import type { AimEngine } from "./wasm/aim_engine";
 
-/** Wires the Ejercicios / Mira tabs and selects the modes panel. */
+/** Wires the Ejercicios / Mira / Ajustes tabs and selects the modes panel. */
 export function setupMenuTabs(): void {
   const tabButtons = Array.from(
     document.querySelectorAll<HTMLButtonElement>(".menu-tab[data-tab-target]")
@@ -11,6 +11,7 @@ export function setupMenuTabs(): void {
   const tabPanels: Record<string, HTMLElement> = {
     modes: byId<HTMLElement>("tab-modes"),
     crosshair: byId<HTMLElement>("tab-crosshair"),
+    settings: byId<HTMLElement>("tab-settings"),
   };
 
   function selectTab(target: string): void {

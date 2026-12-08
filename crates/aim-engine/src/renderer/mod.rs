@@ -4,6 +4,7 @@ use wasm_bindgen::JsCast;
 
 use crate::camera::ValorantCamera;
 use crate::modes::{ExerciseMode, ExerciseState, HOLD_WALL_INNER_X};
+use crate::visuals::{target_highlight, target_tint};
 
 use materials::{rgb, GridStyle, Material};
 use mesh::{create_cube_mesh, create_fullscreen_triangle, create_sphere_mesh, Mesh};
@@ -280,21 +281,26 @@ impl GlRenderer {
                 }
             }
 
-            // Targets
+            // Targets. The player can repaint them from the menu, so every
+            // variant is derived from `state.target_color`: time pressure reads
+            // as brightness and "this one counts" as a bright wash of the same
+            // hue, never as a fixed accent that could clash with the choice.
             for target in &state.targets {
+                let base = state.target_color;
                 let color = if state.mode == ExerciseMode::Hold {
-                    // Same urgency read on the reaction window.
-                    let danger = state.hold_danger();
-                    Vec3::new(0.98, 0.28 + 0.35 * (1.0 - danger), 0.32)
+                    target_tint(base, state.hold_danger())
                 } else if target.is_highlighted {
-                    Vec3::new(0.14, 0.94, 0.84)
+                    target_highlight(base)
                 } else if let Some(ttl) = target.ttl {
                     let urgency = (target.age / ttl).clamp(0.0, 1.0);
-                    Vec3::new(0.98, 0.28 + 0.35 * (1.0 - urgency), 0.32)
+                    target_tint(base, urgency)
+                } else if state.mode == ExerciseMode::Switching {
+                    base * 0.55
                 } else {
-                    Vec3::new(0.98, 0.27, 0.34)
+                    base
                 };
-                self.draw_sphere(vp, target.pos, target.radius, Material::solid(color, 0.5));
+                let rim = if target.is_highlighted { 0.9 } else { 0.5 };
+                self.draw_sphere(vp, target.pos, target.radius, Material::solid(color, rim));
             }
 
             // Wall impact markers for missed shots (hits are audio-only).

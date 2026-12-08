@@ -180,6 +180,17 @@
             >
               Mira
             </button>
+            <button
+              id="tab-btn-settings"
+              class="menu-tab"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="tab-settings"
+              data-tab-target="settings"
+            >
+              Ajustes
+            </button>
           </nav>
 
           <div class="menu-body">
@@ -574,6 +585,70 @@
                   </div>
                 </details>
               </div>
+            </section>
+
+            <section
+              id="tab-settings"
+              class="tab-panel settings-bar hidden"
+              role="tabpanel"
+              aria-labelledby="tab-btn-settings"
+            >
+              <div class="ch-head">
+                <h2 class="section-title">Ajustes</h2>
+              </div>
+
+              <section class="ch-group" aria-labelledby="audio-settings-title">
+                <h3 id="audio-settings-title" class="ch-group-title">Sonido</h3>
+                <p class="settings-hint">
+                  Cinco perfiles; elegí uno y usá Probar sonido para comparar. El volumen
+                  es compartido por todos.
+                </p>
+                <div
+                  id="sound-profiles"
+                  class="sound-grid"
+                  role="group"
+                  aria-label="Perfil de sonido"
+                ></div>
+                <div class="ch-fields">
+                  <label class="ch-field">
+                    <span class="ch-field-head">
+                      <span>Volumen</span>
+                      <output id="audio-volume-out">100%</output>
+                    </span>
+                    <input
+                      id="audio-volume"
+                      type="range"
+                      min="0"
+                      max="100"
+                      step="1"
+                      value="100"
+                      aria-label="Volumen general"
+                    />
+                  </label>
+                </div>
+                <div class="ch-toggles">
+                  <button id="audio-preview" class="btn-mini" type="button">
+                    Probar sonido
+                  </button>
+                </div>
+              </section>
+
+              <section class="ch-group" aria-labelledby="target-settings-title">
+                <h3 id="target-settings-title" class="ch-group-title">
+                  Color de los blancos
+                </h3>
+                <p class="settings-hint">
+                  Mismos colores preset que la mira. En Reflejos, Dynamic Click y Angle
+                  Hold la urgencia se lee por brillo; en Switching el activo se resalta
+                  sobre el mismo tono.
+                </p>
+                <div
+                  id="target-colors"
+                  class="target-swatches"
+                  role="group"
+                  aria-label="Color de los blancos"
+                ></div>
+              </section>
             </section>
           </div>
 

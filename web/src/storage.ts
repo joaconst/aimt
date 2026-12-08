@@ -1,6 +1,8 @@
+import { isSoundProfile, type SoundProfile } from "./sound-profiles";
 import {
   DEFAULT_CROSSHAIR,
   normalizeCrosshair,
+  PRESET_COLORS,
   type ValorantCrosshair,
 } from "./valorantCrosshair";
 
@@ -10,6 +12,9 @@ const STORAGE_LAST = "aimt_last_sessions";
 const STORAGE_CH = "aimt_crosshair";
 const STORAGE_CH_LIBRARY = "aimt_crosshair_library";
 const STORAGE_DURATION = "aimt_session_duration";
+const STORAGE_SOUND_PROFILE = "aimt_sound_profile";
+const STORAGE_VOLUME = "aimt_volume";
+const STORAGE_TARGET_COLOR = "aimt_target_color";
 
 /** Hard cap for the named crosshair library. */
 export const MAX_SAVED_CROSSHAIRS = 24;
@@ -32,6 +37,49 @@ export function loadDuration(): SessionDuration {
 
 export function saveDuration(value: SessionDuration): void {
   localStorage.setItem(STORAGE_DURATION, String(value));
+}
+
+/** SFX personalities offered in the settings tab. */
+export function loadSoundProfile(): SoundProfile {
+  const raw = localStorage.getItem(STORAGE_SOUND_PROFILE);
+  return isSoundProfile(raw) ? raw : "classic";
+}
+
+export function saveSoundProfile(value: SoundProfile): void {
+  localStorage.setItem(STORAGE_SOUND_PROFILE, value);
+}
+
+export const DEFAULT_VOLUME = 100;
+
+/** Master volume as a 0–100 integer. */
+export function loadVolume(): number {
+  const raw = localStorage.getItem(STORAGE_VOLUME);
+  if (raw === null) return DEFAULT_VOLUME;
+  const value = Math.round(Number(raw));
+  if (!Number.isFinite(value)) return DEFAULT_VOLUME;
+  return Math.min(100, Math.max(0, value));
+}
+
+export function saveVolume(value: number): void {
+  localStorage.setItem(STORAGE_VOLUME, String(Math.min(100, Math.max(0, Math.round(value)))));
+}
+
+/** Index into `PRESET_COLORS`; the last entry is the classic red. */
+export const DEFAULT_TARGET_COLOR_INDEX = PRESET_COLORS.length - 1;
+
+export function loadTargetColorIndex(): number {
+  const value = Number(localStorage.getItem(STORAGE_TARGET_COLOR));
+  return Number.isInteger(value) && value >= 0 && value < PRESET_COLORS.length
+    ? value
+    : DEFAULT_TARGET_COLOR_INDEX;
+}
+
+export function saveTargetColorIndex(value: number): void {
+  const index = Math.min(
+    PRESET_COLORS.length - 1,
+    Math.max(0, Math.round(value))
+  );
+  localStorage.setItem(STORAGE_TARGET_COLOR, String(index));
 }
 
 /**
