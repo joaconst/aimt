@@ -1,14 +1,16 @@
+import Redis from "ioredis";
+
 /**
- * Friends leaderboard: one serverless function backed by Upstash Redis (REST).
+ * Friends leaderboard: one serverless function backed by Redis over TCP.
  *
  * Groups are private. An 8-character code maps to a hash of members and one
  * sorted set per mode + duration, so a player's best score is just `ZADD ... GT`.
  * The score itself is computed in the browser, so this endpoint only enforces
  * sanity caps and a per-IP rate limit; it cannot prove a run happened.
  *
- * Env vars (either pair works, plus prefixed Marketplace variants):
- *   UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN
- *   KV_REST_API_URL / KV_REST_API_TOKEN
+ * Connection: `REDIS_URL` (Vercel's Redis Cloud integration injects it). The
+ * public endpoint requires TLS, so `redis://` is upgraded to `rediss://`
+ * except for localhost. Redis Cloud's free plan has no REST API.
  *
  * `?debug=1` adds the missing variable names to a 503 response (names only).
  */
@@ -28,8 +30,8 @@ interface ApiResponse {
 }
 
 /**
- * Reads an env var without requiring @types/node. Vercel always provides
- * `process`, but this keeps the file typecheckable with only the DOM lib.
+ * Reads env vars through `globalThis` so the handler also runs when only a
+ * minimal test harness provides `process`.
  */
 function processEnv(): Record<string, string | undefined> {
   const scope = globalThis as unknown as {
@@ -40,11 +42,6 @@ function processEnv(): Record<string, string | undefined> {
 
 function env(name: string): string | undefined {
   return processEnv()[name];
-}
-
-interface RedisReply {
-  result?: unknown;
-  error?: string;
 }
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -99,107 +96,93 @@ class ApiError extends Error {
 
 /* ------------------------------------------------------------------ Redis */
 
-const REST_URL_VARS = ["UPSTASH_REDIS_REST_URL", "KV_REST_API_URL"];
-const REST_TOKEN_VARS = ["UPSTASH_REDIS_REST_TOKEN", "KV_REST_API_TOKEN"];
-/** A Marketplace prefix may be custom; never mistake Vector/Search/QStash. */
-const NON_REDIS_REST = /VECTOR|SEARCH|QSTASH/i;
-
-interface RedisTarget {
-  url: string;
-  token: string;
-}
-
-function firstEnv(names: string[]): string | undefined {
-  for (const name of names) {
-    const value = env(name);
-    if (value) return value;
-  }
-  return undefined;
-}
+const REDIS_VAR = "REDIS_URL";
 
 /**
- * Accepts prefixed variants such as `STORAGE_UPSTASH_REDIS_REST_URL`, which
- * Marketplace integrations add when a custom prefix is configured.
+ * Redis Cloud's public endpoint rejects plain connections, so `redis://` is
+ * upgraded to `rediss://`. Localhost stays plain so dev/tests can use a local
+ * Redis without certificates.
  */
-function prefixedRedisTarget(): RedisTarget | null {
-  for (const [name, value] of Object.entries(processEnv())) {
-    if (NON_REDIS_REST.test(name)) continue;
-    const match = /^(.+)_REST(?:_API)?_URL$/.exec(name);
-    if (!match || !value || !/^https?:\/\//.test(value)) continue;
-    const token =
-      env(`${match[1]}_REST_TOKEN`) || env(`${match[1]}_REST_API_TOKEN`);
-    if (token) return { url: value.replace(/\/+$/, ""), token };
+function redisUrl(): string | null {
+  const raw = env(REDIS_VAR);
+  if (!raw) return null;
+  let host = "";
+  try {
+    host = new URL(raw).hostname;
+  } catch {
+    return null;
   }
-  return null;
-}
-
-function redisTarget(): RedisTarget | null {
-  const url = firstEnv(REST_URL_VARS);
-  const token = firstEnv(REST_TOKEN_VARS);
-  if (url && token) return { url: url.replace(/\/+$/, ""), token };
-  return prefixedRedisTarget();
-}
-
-/** Names (never values) of the REST vars that are not configured yet. */
-function missingRestVars(): string[] {
-  const missing: string[] = [];
-  if (!firstEnv(REST_URL_VARS)) missing.push(REST_URL_VARS.join(" o "));
-  if (!firstEnv(REST_TOKEN_VARS)) missing.push(REST_TOKEN_VARS.join(" o "));
-  return missing;
-}
-
-/** Redis-ish env var names, so the 503 says whether REDIS_URL was injected. */
-function redisEnvNames(): string[] {
-  return Object.keys(processEnv())
-    .filter((name) => /UPSTASH|KV_|REDIS/i.test(name))
-    .sort();
+  if (
+    host === "localhost" ||
+    host === "127.0.0.1" ||
+    host === "::1" ||
+    host === "[::1]"
+  ) {
+    return raw;
+  }
+  return raw.replace(/^redis:\/\//, "rediss://");
 }
 
 function configDetails(): Record<string, unknown> {
-  const details: Record<string, unknown> = {
-    missing: missingRestVars(),
-    present: redisEnvNames(),
+  return {
+    missing: [REDIS_VAR],
+    present: Object.keys(processEnv())
+      .filter((name) => /REDIS/i.test(name))
+      .sort(),
   };
-  if (env("REDIS_URL") || env("KV_URL")) {
-    details.note =
-      "REDIS_URL/KV_URL son TCP; este endpoint usa la API REST de Upstash.";
-  }
-  return details;
 }
 
-/** Runs a pipeline and returns the `result` of every command in order. */
+/** Runs all commands in one pipeline over a short-lived TLS connection. */
 async function redis(commands: unknown[][]): Promise<unknown[]> {
-  const target = redisTarget();
-  if (!target) {
+  const url = redisUrl();
+  if (!url) {
     const details = configDetails();
-    console.error("leaderboard: Redis REST sin configurar", details);
+    console.error("leaderboard: falta REDIS_URL", details);
     throw new ApiError(
       503,
       "El ranking no está configurado en el servidor.",
       details
     );
   }
-  const response = await fetch(`${target.url}/pipeline`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${target.token}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(commands),
+
+  const client = new Redis(url, {
+    lazyConnect: true,
+    connectTimeout: 4000,
+    maxRetriesPerRequest: 1,
+    enableOfflineQueue: false,
+    enableReadyCheck: false,
+    // RESP2 keeps reply shapes stable and skips the HELLO handshake.
+    protocol: 2,
+    // One attempt per request: a fresh function invocation retries anyway.
+    retryStrategy: () => null,
   });
-  if (!response.ok) {
-    throw new ApiError(502, "La base del ranking no respondió.");
-  }
-  const replies = (await response.json()) as RedisReply[];
-  if (!Array.isArray(replies)) {
-    throw new ApiError(502, "Respuesta inválida de la base del ranking.");
-  }
-  return replies.map((reply) => {
-    if (reply && typeof reply.error === "string") {
-      throw new ApiError(502, "La base del ranking rechazó la operación.");
+  // Socket errors also reject connect()/exec(); this avoids an unhandled event.
+  client.on("error", () => {});
+
+  try {
+    await client.connect();
+    const pipeline = client.pipeline();
+    for (const command of commands) {
+      const [name, ...args] = command.map((part) => String(part));
+      pipeline.call(name, ...args);
     }
-    return reply ? reply.result ?? null : null;
-  });
+    const results = await pipeline.exec();
+    if (!results) {
+      throw new ApiError(502, "La base del ranking no respondió.");
+    }
+    return results.map(([error, result]) => {
+      if (error) {
+        throw new ApiError(502, "La base del ranking rechazó la operación.");
+      }
+      return result ?? null;
+    });
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    console.error("leaderboard: Redis no respondió", error);
+    throw new ApiError(502, "La base del ranking no respondió.");
+  } finally {
+    client.disconnect();
+  }
 }
 
 /* ------------------------------------------------------------- Validation */
@@ -301,7 +284,7 @@ function randomCode(): string {
   if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
     crypto.getRandomValues(bytes);
   } else {
-    // Upstash/Vercel Node always has Web Crypto; this keeps older runtimes alive.
+    // Vercel Node always has Web Crypto; this keeps older runtimes alive.
     for (let index = 0; index < bytes.length; index += 1) {
       bytes[index] = Math.floor(Math.random() * 256);
     }
@@ -355,9 +338,17 @@ async function createGroup(playerId: string, name: string): Promise<string> {
 
 function parseMembers(raw: unknown): Record<string, string> {
   const names: Record<string, string> = {};
-  if (!Array.isArray(raw)) return names;
-  for (let i = 0; i + 1 < raw.length; i += 2) {
-    names[String(raw[i])] = String(raw[i + 1]);
+  if (Array.isArray(raw)) {
+    for (let i = 0; i + 1 < raw.length; i += 2) {
+      names[String(raw[i])] = String(raw[i + 1]);
+    }
+    return names;
+  }
+  // ioredis can hand back HGETALL as an object depending on the call path.
+  if (raw && typeof raw === "object") {
+    for (const [id, name] of Object.entries(raw as Record<string, unknown>)) {
+      names[id] = String(name);
+    }
   }
   return names;
 }

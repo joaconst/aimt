@@ -1,5 +1,6 @@
 {
-  "installCommand": "npm ci --prefix web",
+  "installCommand": "npm ci --prefix web && npm ci",
   "buildCommand": "npm --prefix web run build:vercel",
-  "outputDirectory": "web/dist"
+  "outputDirectory": "web/dist",
+  "regions": ["gru1"]
 }

@@ -18,7 +18,7 @@ El motor corre íntegramente en Rust (`wasm32-unknown-unknown`): cámara, físic
 - **Arena nocturna teal** con cielo abierto sobre el muro trasero: fondo 100% procedural, sin texturas externas.
 - **Audio procedural** (Web Audio API) con **cinco perfiles** elegibles en Ajustes: `Actual` (el de siempre), `Satisfactorio` (click seco; impacto con pop cristalino + ding + grave y pitch que sube con la racha), `Competitivo` (ding de headshot seco, sin cola ni melodía), `ASMR / Tacto` (clicks y tics suaves, sin tono) y `Grave` (sub-grave contundente). Incluye **volumen maestro** persistido. Los impactos son solo sonido: no hay punto azul de hit.
 - **Color de los blancos**: los objetivos se pueden pintar con los 8 presets de Valorant (los mismos del color de la mira, rojo por defecto). La urgencia de Reflejos/Dynamic Click/Angle Hold se lee por brillo y en Switching el bot activo se resalta sobre el mismo tono, así el color elegido no rompe ninguna lectura.
-- **Ranking de amigos por grupo**: al terminar cada ronda, y desde la pestaña **Amigos** del menú, ves la tabla de tu grupo para ese modo y duración, con tu fila resaltada y la distancia al primero. Sin cuentas: un id anónimo por dispositivo + el nombre que elegís una vez, y un **código de grupo de 8 caracteres** que se comparte con un link `?g=CODE`. Guarda solo el mejor puntaje de cada jugador en Upstash Redis (`ZADD ... GT`).
+- **Ranking de amigos por grupo**: al terminar cada ronda, y desde la pestaña **Amigos** del menú, ves la tabla de tu grupo para ese modo y duración, con tu fila resaltada y la distancia al primero. Sin cuentas: un id anónimo por dispositivo + el nombre que elegís una vez, y un **código de grupo de 8 caracteres** que se comparte con un link `?g=CODE`. Guarda solo el mejor puntaje de cada jugador en Redis (`ZADD ... GT`).
 
 ## Requisitos
 
@@ -86,21 +86,18 @@ npm run build:vercel
 git add src/wasm
 ```
 
-### Ranking de amigos (Upstash Redis)
+### Ranking de amigos (Redis Cloud)
 
-La tabla vive en una función serverless (`api/leaderboard.ts`) y un Redis de
-Upstash. El front estático nunca ve el token.
+La tabla vive en una función serverless (`api/leaderboard.ts`) y una base Redis
+(Redis Cloud Free, vía la integración de Vercel). El front estático nunca ve la
+password: solo la función lee `REDIS_URL`.
 
-1. En Vercel → **Marketplace** → **Upstash Redis** (plan free) → conectalo al
-   proyecto. La integración puede inyectar solo `REDIS_URL` (TCP), que **no
-   alcanza**: este endpoint usa la API REST. Copiá `UPSTASH_REDIS_REST_URL` y
-   `UPSTASH_REDIS_REST_TOKEN` desde Upstash Console → tu base → pestaña
-   **REST API** y agregalas en Vercel → **Settings** → **Environment Variables**
-   (Production y Preview). El código también acepta los nombres de Vercel KV
-   (`KV_REST_API_URL` / `KV_REST_API_TOKEN`) y prefijos de Marketplace, pero no
-   `REDIS_URL` ni `KV_URL`.
-2. Redeploy después de agregar las variables: las que ya existían no cambian en
-   deployments viejos. Sin esas variables la app funciona igual: la sección de
+1. En Vercel → **Marketplace** → **Redis Cloud** (plan Free, 30 MB) → conectalo
+   al proyecto. La integración inyecta `REDIS_URL` (TCP + TLS). No hacen falta
+   más variables; el endpoint sube `redis://` a `rediss://` automáticamente.
+   El plan Free de Redis Cloud no se archiva ni se borra por inactividad.
+2. Redeploy después de conectar la base: las variables nuevas no llegan a
+   deployments viejos. Sin `REDIS_URL` la app funciona igual: la sección de
    amigos muestra el error y el resto del resumen no se toca. Para ver qué falta
    sin exponer valores: `GET /api/leaderboard?debug=1`.
 3. Para probar la API en local hace falta `npx vercel dev`; `npm run dev` solo
@@ -188,7 +185,7 @@ El editor usa el modelo de Valorant y solo permite valores que existen en el jue
 
 ```
 aimt/
-├── api/leaderboard.ts          # Ranking de amigos (Upstash Redis sobre REST)
+├── api/leaderboard.ts          # Ranking de amigos (Redis sobre TCP/TLS)
 ├── crates/aim-engine/          # Motor Rust
 │   └── src/
 │       ├── camera.rs           # Cámara Valorant 1:1
