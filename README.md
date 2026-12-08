@@ -92,11 +92,17 @@ La tabla vive en una función serverless (`api/leaderboard.ts`) y un Redis de
 Upstash. El front estático nunca ve el token.
 
 1. En Vercel → **Marketplace** → **Upstash Redis** (plan free) → conectalo al
-   proyecto. La integración inyecta `UPSTASH_REDIS_REST_URL` y
-   `UPSTASH_REDIS_REST_TOKEN`; el código también acepta los nombres de Vercel KV
-   (`KV_REST_API_URL` / `KV_REST_API_TOKEN`).
-2. Redeploy. Sin esas variables la app funciona igual: la sección de amigos
-   muestra el error y el resto del resumen no se toca.
+   proyecto. La integración puede inyectar solo `REDIS_URL` (TCP), que **no
+   alcanza**: este endpoint usa la API REST. Copiá `UPSTASH_REDIS_REST_URL` y
+   `UPSTASH_REDIS_REST_TOKEN` desde Upstash Console → tu base → pestaña
+   **REST API** y agregalas en Vercel → **Settings** → **Environment Variables**
+   (Production y Preview). El código también acepta los nombres de Vercel KV
+   (`KV_REST_API_URL` / `KV_REST_API_TOKEN`) y prefijos de Marketplace, pero no
+   `REDIS_URL` ni `KV_URL`.
+2. Redeploy después de agregar las variables: las que ya existían no cambian en
+   deployments viejos. Sin esas variables la app funciona igual: la sección de
+   amigos muestra el error y el resto del resumen no se toca. Para ver qué falta
+   sin exponer valores: `GET /api/leaderboard?debug=1`.
 3. Para probar la API en local hace falta `npx vercel dev`; `npm run dev` solo
    levanta Vite y `/api` no existe (la UI lo detecta y lo informa).
 

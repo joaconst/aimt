@@ -6,9 +6,11 @@
  * The score itself is computed in the browser, so this endpoint only enforces
  * sanity caps and a per-IP rate limit; it cannot prove a run happened.
  *
- * Env vars (either pair works):
+ * Env vars (either pair works, plus prefixed Marketplace variants):
  *   UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN
  *   KV_REST_API_URL / KV_REST_API_TOKEN
+ *
+ * `?debug=1` adds the missing variable names to a 503 response (names only).
  */
 
 interface ApiRequest {
@@ -29,11 +31,15 @@ interface ApiResponse {
  * Reads an env var without requiring @types/node. Vercel always provides
  * `process`, but this keeps the file typecheckable with only the DOM lib.
  */
-function env(name: string): string | undefined {
+function processEnv(): Record<string, string | undefined> {
   const scope = globalThis as unknown as {
     process?: { env?: Record<string, string | undefined> };
   };
-  return scope.process?.env?.[name];
+  return scope.process?.env ?? {};
+}
+
+function env(name: string): string | undefined {
+  return processEnv()[name];
 }
 
 interface RedisReply {
@@ -77,28 +83,101 @@ const READS_PER_MINUTE = 120;
 
 class ApiError extends Error {
   readonly status: number;
+  /** Extra, non-secret context (env var names) for config failures. */
+  readonly details?: Record<string, unknown>;
 
-  constructor(status: number, message: string) {
+  constructor(
+    status: number,
+    message: string,
+    details?: Record<string, unknown>
+  ) {
     super(message);
     this.status = status;
+    this.details = details;
   }
 }
 
 /* ------------------------------------------------------------------ Redis */
 
-function redisTarget(): { url: string; token: string } | null {
-  const url = env("UPSTASH_REDIS_REST_URL") || env("KV_REST_API_URL") || "";
-  const token =
-    env("UPSTASH_REDIS_REST_TOKEN") || env("KV_REST_API_TOKEN") || "";
-  if (!url || !token) return null;
-  return { url: url.replace(/\/+$/, ""), token };
+const REST_URL_VARS = ["UPSTASH_REDIS_REST_URL", "KV_REST_API_URL"];
+const REST_TOKEN_VARS = ["UPSTASH_REDIS_REST_TOKEN", "KV_REST_API_TOKEN"];
+/** A Marketplace prefix may be custom; never mistake Vector/Search/QStash. */
+const NON_REDIS_REST = /VECTOR|SEARCH|QSTASH/i;
+
+interface RedisTarget {
+  url: string;
+  token: string;
+}
+
+function firstEnv(names: string[]): string | undefined {
+  for (const name of names) {
+    const value = env(name);
+    if (value) return value;
+  }
+  return undefined;
+}
+
+/**
+ * Accepts prefixed variants such as `STORAGE_UPSTASH_REDIS_REST_URL`, which
+ * Marketplace integrations add when a custom prefix is configured.
+ */
+function prefixedRedisTarget(): RedisTarget | null {
+  for (const [name, value] of Object.entries(processEnv())) {
+    if (NON_REDIS_REST.test(name)) continue;
+    const match = /^(.+)_REST(?:_API)?_URL$/.exec(name);
+    if (!match || !value || !/^https?:\/\//.test(value)) continue;
+    const token =
+      env(`${match[1]}_REST_TOKEN`) || env(`${match[1]}_REST_API_TOKEN`);
+    if (token) return { url: value.replace(/\/+$/, ""), token };
+  }
+  return null;
+}
+
+function redisTarget(): RedisTarget | null {
+  const url = firstEnv(REST_URL_VARS);
+  const token = firstEnv(REST_TOKEN_VARS);
+  if (url && token) return { url: url.replace(/\/+$/, ""), token };
+  return prefixedRedisTarget();
+}
+
+/** Names (never values) of the REST vars that are not configured yet. */
+function missingRestVars(): string[] {
+  const missing: string[] = [];
+  if (!firstEnv(REST_URL_VARS)) missing.push(REST_URL_VARS.join(" o "));
+  if (!firstEnv(REST_TOKEN_VARS)) missing.push(REST_TOKEN_VARS.join(" o "));
+  return missing;
+}
+
+/** Redis-ish env var names, so the 503 says whether REDIS_URL was injected. */
+function redisEnvNames(): string[] {
+  return Object.keys(processEnv())
+    .filter((name) => /UPSTASH|KV_|REDIS/i.test(name))
+    .sort();
+}
+
+function configDetails(): Record<string, unknown> {
+  const details: Record<string, unknown> = {
+    missing: missingRestVars(),
+    present: redisEnvNames(),
+  };
+  if (env("REDIS_URL") || env("KV_URL")) {
+    details.note =
+      "REDIS_URL/KV_URL son TCP; este endpoint usa la API REST de Upstash.";
+  }
+  return details;
 }
 
 /** Runs a pipeline and returns the `result` of every command in order. */
 async function redis(commands: unknown[][]): Promise<unknown[]> {
   const target = redisTarget();
   if (!target) {
-    throw new ApiError(503, "El ranking no está configurado en el servidor.");
+    const details = configDetails();
+    console.error("leaderboard: Redis REST sin configurar", details);
+    throw new ApiError(
+      503,
+      "El ranking no está configurado en el servidor.",
+      details
+    );
   }
   const response = await fetch(`${target.url}/pipeline`, {
     method: "POST",
@@ -439,7 +518,15 @@ export default async function handler(
     throw new ApiError(405, "Método no permitido.");
   } catch (error) {
     if (error instanceof ApiError) {
-      res.status(error.status).json({ error: error.message });
+      // Config details are useful but noisy: expose them only with ?debug=1.
+      const debug = queryValue(req.query?.debug) === "1";
+      res
+        .status(error.status)
+        .json(
+          debug
+            ? { error: error.message, ...error.details }
+            : { error: error.message }
+        );
       return;
     }
     console.error("leaderboard:", error);
