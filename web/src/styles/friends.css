@@ -8,7 +8,7 @@
   right: 0;
   bottom: 0;
   z-index: 31;
-  width: clamp(280px, 22vw, 340px);
+  width: clamp(300px, 24vw, 360px);
   display: flex;
   pointer-events: auto;
   background: var(--m-bg);
@@ -310,15 +310,15 @@
 .friends-thead,
 .friends-row {
   display: grid;
-  grid-template-columns: 12px minmax(0, 1fr) 34px 40px 34px 32px;
+  grid-template-columns: 12px minmax(0, 1fr) 44px 42px 46px 32px;
   align-items: center;
-  gap: 4px;
+  gap: 12px;
 }
 
 .friends-panel--summary .friends-thead,
 .friends-panel--summary .friends-row {
   grid-template-columns: 18px minmax(0, 1fr) 54px 58px 54px 44px;
-  gap: 6px;
+  gap: 10px;
 }
 
 .friends-thead {
@@ -503,7 +503,7 @@ button.friends-th:hover {
 
 @media (max-width: 1180px) {
   .friends-rail {
-    width: clamp(270px, 27vw, 310px);
+    width: clamp(300px, 27vw, 330px);
   }
 }
 

@@ -683,8 +683,8 @@ export function mountFriendsPanel(
       const place = data.me ? data.me.rank : null;
       summary.textContent =
         place === null
-          ? `Vos estás en la tabla de ${data.total}.`
-          : `Vos: ${place}.º de ${data.total}.`;
+          ? `Estás en la tabla de ${data.total}.`
+          : `Vas ${place} de ${data.total}.`;
     } else {
       summary.textContent = "Jugá una ronda para entrar en la tabla.";
     }
