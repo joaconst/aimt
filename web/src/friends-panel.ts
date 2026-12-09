@@ -684,7 +684,7 @@ export function mountFriendsPanel(
       summary.textContent =
         place === null
           ? `Estás en la tabla de ${data.total}.`
-          : `Vas ${place} de ${data.total}.`;
+          : `Vas: ${place}º de ${data.total}º.`;
     } else {
       summary.textContent = "Jugá una ronda para entrar en la tabla.";
     }
