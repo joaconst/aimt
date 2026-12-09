@@ -213,6 +213,9 @@ aimt/
 ├── docs/                       # Roadmap y planes de implementación
 └── web/
     ├── index.html
+    ├── public/                 # Logo: favicon.ico/svg, iconos PWA, manifest y robots
+    ├── scripts/
+    │   └── make-icons.mjs      # Regenera favicon.ico + PNG desde la geometría del logo
     ├── src/
     │   ├── main.ts             # Bootstrap, input, loop y handoff al resumen
     │   ├── input.ts            # Pointer Lock + input crudo
@@ -251,6 +254,7 @@ aimt/
 - `docs/ROADMAP.md` concentra el backlog de polish; `docs/implementation_plan.md` y `docs/implementation_view_plan.md` son las notas de diseño originales.
 - El ranking no usa cuentas: `aimt_player_id` es un UUID aleatorio del dispositivo, `aimt_player_name` el nombre elegido y `aimt_group` el código activo. El grupo se comparte con el link `?g=CODE` o dictando el código; salir del grupo y crear otro genera un código nuevo.
 - El color de blancos se guarda como índice de la lista de presets en `aimt_target_color`; el acento del menú se deriva de ese mismo preset en `target-color.ts` (sin guardar un tono aparte).
+- El logo existe en dos formas: la marca inline del header (`web/index.html`, con el rombo en el acento activo) y el badge de `web/public/favicon.svg`. Si cambia la geometría, corré `npm run icons` para regenerar `favicon.ico` (16/32/48), `apple-touch-icon.png` y los iconos PWA: el script los dibuja desde la misma grilla de 32 unidades, sin dependencias.
 - El gráfico de progreso guarda las últimas 40 sesiones de cada modo en `localStorage` (`aimt_history`); no sale del navegador.
 - `web/src/wasm/` es generado por `wasm-pack` y se versiona para que Vercel no necesite Rust; después de tocar el motor hay que regenerarlo con `npm run wasm` y commitearlo.
 - Si editás Rust con `npm run dev` ya corriendo, Vite no recompila el WASM: reiniciá el dev server (o corré `npm run wasm`) para ver los cambios.

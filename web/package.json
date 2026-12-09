@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "wasm": "wasm-pack build ../crates/aim-engine --target web --out-dir ../../web/src/wasm && node -e \"require('fs').rmSync('src/wasm/.gitignore',{force:true})\"",
+    "icons": "node scripts/make-icons.mjs",
     "dev": "npm run wasm && vite",
     "build": "npm run wasm && tsc --noEmit && vite build",
     "build:vercel": "tsc --noEmit && vite build",

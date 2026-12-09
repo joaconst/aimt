@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="AIMT">
+  <rect width="32" height="32" rx="7" fill="#0b0b0b" />
+  <g fill="#f1ede4">
+    <polygon points="14.5225,10.1597 5.4225,26.1597 8.4225,27.8403 17.4775,11.8403" />
+    <polygon points="17.4775,10.1597 26.5775,26.1597 23.5775,27.8403 14.5225,11.8403" />
+    <polygon points="14.5225,10.1597 17.4775,10.1597 16,11" />
+    <rect x="10" y="21" width="12" height="2.2" />
+  </g>
+  <polygon points="16,4.5 18.9,7.4 16,10.3 13.1,7.4" fill="#ff4655" />
+</svg>

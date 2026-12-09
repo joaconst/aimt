@@ -97,6 +97,10 @@
   flex-shrink: 0;
 }
 
+.brand-mark .brand-dot {
+  fill: var(--m-accent);
+}
+
 .brand-text {
   display: flex;
   flex-direction: column;
