@@ -3,10 +3,11 @@ import Redis from "ioredis";
 /**
  * Friends leaderboard: one serverless function backed by Redis over TCP.
  *
- * Groups are private. An 8-character code maps to a hash of members and one
- * sorted set per mode + duration, so a player's best score is just `ZADD ... GT`.
- * The score itself is computed in the browser, so this endpoint only enforces
- * sanity caps and a per-IP rate limit; it cannot prove a run happened.
+ * Groups are private. An 8-character code maps to a hash of members, one
+ * sorted set per mode + duration for the best score, and one hash per
+ * mode + duration with every player's best metric. The score itself is
+ * computed in the browser, so this endpoint only enforces sanity caps and a
+ * per-IP rate limit; it cannot prove a run happened.
  *
  * Connection: `REDIS_URL` (Vercel's Redis Cloud integration injects it). The
  * public endpoint requires TLS, so `redis://` is upgraded to `rediss://`
@@ -48,10 +49,13 @@ const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const CODE_PATTERN = /^[A-HJ-NP-Z2-9]{8}$/;
 const NAME_MAX = 16;
 const PLAYER_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
-const TOP_N = 10;
+const TOP_N = 100;
+const MAX_BOARD_ROWS = 100;
 /** Deliberately generous: real runs stay far below these caps. */
 const SCORE_MAX = 200_000;
 const COUNTER_MAX = 20_000;
+/** An accuracy record needs a real sample, not one lucky shot. */
+const MIN_ACCURACY_SHOTS = 15;
 
 const MODES = new Set([
   "aim_grid",
@@ -279,6 +283,10 @@ function bestKey(code: string, mode: string, duration: number): string {
   return `aimt:group:${code}:best:${mode}:${duration}`;
 }
 
+function statsKey(code: string, mode: string, duration: number): string {
+  return `aimt:group:${code}:stats:${mode}:${duration}`;
+}
+
 function randomCode(): string {
   const bytes = new Uint8Array(8);
   if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
@@ -320,6 +328,107 @@ async function requireGroup(code: string): Promise<void> {
   }
 }
 
+/* --------------------------------------------------------------- Metrics */
+
+/**
+ * One player's best values for a mode + duration. Each metric keeps its own
+ * best: a great accuracy run and a great score run can come from different
+ * rounds. Tracking modes use time-on-target instead of hits/accuracy.
+ */
+interface StoredStat {
+  score: number;
+  hits: number | null;
+  shots: number;
+  accuracy: number | null;
+  streak: number;
+  tracking: number | null;
+  runs: number;
+  updated: number;
+}
+
+function finite(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function parseStat(raw: unknown): StoredStat | null {
+  let value: unknown = raw;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  const score = finite(record.score);
+  if (score === null) return null;
+  return {
+    score,
+    hits: finite(record.hits),
+    shots: finite(record.shots) ?? 0,
+    accuracy: finite(record.accuracy),
+    streak: finite(record.streak) ?? 0,
+    tracking: finite(record.tracking),
+    runs: finite(record.runs) ?? 1,
+    updated: finite(record.updated) ?? 0,
+  };
+}
+
+interface MetricInput {
+  score: number;
+  hits: number;
+  shots: number;
+  accuracy: number;
+  streak: number;
+  tracking: number;
+}
+
+function mergeStat(
+  previous: StoredStat | null,
+  input: MetricInput,
+  mode: string
+): StoredStat {
+  const trackingMode = TRACKING_MODES.has(mode);
+  const current = previous ?? {
+    score: 0,
+    hits: null,
+    shots: 0,
+    accuracy: null,
+    streak: 0,
+    tracking: null,
+    runs: 0,
+    updated: 0,
+  };
+
+  let hits = current.hits;
+  let accuracy = current.accuracy;
+  let tracking = current.tracking;
+
+  if (trackingMode) {
+    hits = null;
+    accuracy = null;
+    tracking = Math.max(tracking ?? 0, input.tracking);
+  } else {
+    hits = Math.max(hits ?? 0, input.hits);
+    if (input.shots >= MIN_ACCURACY_SHOTS) {
+      accuracy = Math.max(accuracy ?? 0, input.accuracy);
+    }
+    tracking = null;
+  }
+
+  return {
+    score: Math.max(current.score, input.score),
+    hits,
+    shots: Math.max(current.shots, input.shots),
+    accuracy,
+    streak: Math.max(current.streak, input.streak),
+    tracking,
+    runs: current.runs + 1,
+    updated: Date.now(),
+  };
+}
+
 /* ------------------------------------------------------------- Operations */
 
 async function createGroup(playerId: string, name: string): Promise<string> {
@@ -336,21 +445,32 @@ async function createGroup(playerId: string, name: string): Promise<string> {
   throw new ApiError(500, "No se pudo generar un código. Probá de nuevo.");
 }
 
-function parseMembers(raw: unknown): Record<string, string> {
-  const names: Record<string, string> = {};
+function parseHash(raw: unknown): Record<string, string> {
+  const values: Record<string, string> = {};
   if (Array.isArray(raw)) {
     for (let i = 0; i + 1 < raw.length; i += 2) {
-      names[String(raw[i])] = String(raw[i + 1]);
+      values[String(raw[i])] = String(raw[i + 1]);
     }
-    return names;
+    return values;
   }
   // ioredis can hand back HGETALL as an object depending on the call path.
   if (raw && typeof raw === "object") {
-    for (const [id, name] of Object.entries(raw as Record<string, unknown>)) {
-      names[id] = String(name);
+    for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+      values[key] = String(value);
     }
   }
-  return names;
+  return values;
+}
+
+interface BoardRow {
+  name: string;
+  score: number;
+  hits: number | null;
+  shots: number;
+  accuracy: number | null;
+  streak: number | null;
+  tracking: number | null;
+  me: boolean;
 }
 
 async function handleBoard(req: ApiRequest, res: ApiResponse): Promise<void> {
@@ -375,23 +495,52 @@ async function handleBoard(req: ApiRequest, res: ApiResponse): Promise<void> {
     ["ZREVRANGE", best, "0", String(TOP_N - 1), "WITHSCORES"],
     ["ZCARD", best],
     ["HGETALL", membersKey(code)],
+    ["HGETALL", statsKey(code, mode, duration)],
   ];
   if (playerId) {
     commands.push(["ZREVRANK", best, playerId], ["ZSCORE", best, playerId]);
   }
   const replies = await redis(commands);
 
-  const names = parseMembers(replies[2]);
-  const rows: { name: string; score: number; me: boolean }[] = [];
+  const names = parseHash(replies[2]);
+  const stats = parseHash(replies[3]);
+  const rows = new Map<string, BoardRow>();
+
+  for (const [id, raw] of Object.entries(stats).slice(0, MAX_BOARD_ROWS)) {
+    const stat = parseStat(raw);
+    if (!stat) continue;
+    rows.set(id, {
+      name: names[id] ?? "Jugador",
+      score: stat.score,
+      hits: stat.hits,
+      shots: stat.shots,
+      accuracy: stat.accuracy,
+      streak: stat.streak,
+      tracking: stat.tracking,
+      me: playerId !== null && id === playerId,
+    });
+  }
+
+  // Players who only have a legacy score remain visible, with the other
+  // metrics empty until they finish a round with the new payload.
   const rawRange = replies[0];
   if (Array.isArray(rawRange)) {
     for (let i = 0; i + 1 < rawRange.length; i += 2) {
       const id = String(rawRange[i]);
-      rows.push({
+      const score = Number(rawRange[i + 1]) || 0;
+      const existing = rows.get(id);
+      if (existing) {
+        existing.score = Math.max(existing.score, score);
+        continue;
+      }
+      rows.set(id, {
         name: names[id] ?? "Jugador",
-        score: Number(rawRange[i + 1]) || 0,
-        // The internal id never leaves the server: the client only needs to
-        // know which visible row is its own.
+        score,
+        hits: null,
+        shots: 0,
+        accuracy: null,
+        streak: null,
+        tracking: null,
         me: playerId !== null && id === playerId,
       });
     }
@@ -399,19 +548,19 @@ async function handleBoard(req: ApiRequest, res: ApiResponse): Promise<void> {
 
   let me: { score: number; rank: number } | null = null;
   if (playerId) {
-    const rankRaw = replies[3];
+    const rankRaw = replies[4];
     if (rankRaw !== null && rankRaw !== undefined) {
       me = {
         rank: Number(rankRaw) + 1,
-        score: Number(replies[4]) || 0,
+        score: Number(replies[5]) || 0,
       };
     }
   }
 
   res.status(200).json({
     code,
-    total: Number(replies[1]) || 0,
-    rows,
+    total: Math.max(Number(replies[1]) || 0, rows.size),
+    rows: Array.from(rows.values()),
     me,
   });
 }
@@ -459,27 +608,41 @@ async function handleAction(req: ApiRequest, res: ApiResponse): Promise<void> {
   const hits = asInt(body.hits, 0, COUNTER_MAX);
   const shots = asInt(body.shots, 0, COUNTER_MAX);
   const accuracy = asAccuracy(body.accuracy);
+  const streak = asInt(body.best_streak ?? 0, 0, COUNTER_MAX);
+  const tracking = TRACKING_MODES.has(mode)
+    ? asAccuracy(body.tracking_pct ?? 0)
+    : 0;
   if (!TRACKING_MODES.has(mode) && hits > shots) {
     throw new ApiError(400, "Aciertos mayores que los tiros.");
   }
 
   await requireGroup(code);
 
+  const stats = statsKey(code, mode, duration);
+  const [previousRaw] = await redis([["HGET", stats, playerId]]);
+  const previous = parseStat(previousRaw);
+  const next = mergeStat(
+    previous,
+    { score, hits, shots, accuracy, streak, tracking },
+    mode
+  );
+
   const best = bestKey(code, mode, duration);
   const replies = await redis([
     ["HSET", membersKey(code), playerId, name],
     ["ZADD", best, "GT", "CH", String(score), playerId],
+    ["HSET", stats, playerId, JSON.stringify(next)],
     ["ZREVRANK", best, playerId],
     ["ZCARD", best],
     ["ZSCORE", best, playerId],
   ]);
 
-  const rankRaw = replies[2];
+  const rankRaw = replies[3];
   res.status(200).json({
     improved: Number(replies[1]) > 0,
     rank: rankRaw === null || rankRaw === undefined ? null : Number(rankRaw) + 1,
-    total: Number(replies[3]) || 0,
-    best: Number(replies[4]) || 0,
+    total: Number(replies[4]) || 0,
+    best: Number(replies[5]) || 0,
     accuracy,
     hits,
     shots,

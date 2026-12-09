@@ -141,7 +141,7 @@ export function renderSummary(hud: HudSnapshot, menuDuration = hud.duration): vo
 
   if (!summaryProgress) {
     summaryProgress = createProgressPanel(byId("sum-progress"), {
-      height: 128,
+      height: 96,
       variant: "summary",
     });
   }
@@ -152,8 +152,15 @@ export function renderSummary(hud: HudSnapshot, menuDuration = hud.duration): vo
   mountFriendsPanel(byId<HTMLElement>("sum-friends"), hud.mode, duration, {
     submit: hud,
     limit: 5,
+    variant: "summary",
   });
 
   menuOverlay.classList.add("hidden");
   summaryModal.classList.remove("hidden");
+
+  // Do not let a keyboard activation of the old button (or Enter/Space) fire
+  // anything: focus moves to the dialog itself.
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  const panel = summaryModal.querySelector<HTMLElement>(".summary-panel");
+  panel?.focus({ preventScroll: true });
 }

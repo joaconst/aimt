@@ -79,3 +79,12 @@ body,
   display: none !important;
 }
 
+/* Transparent guard that absorbs residual clicks after a round ends. */
+.click-shield {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: transparent;
+  cursor: default;
+}
+

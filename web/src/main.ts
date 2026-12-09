@@ -10,19 +10,25 @@ import { byId } from "./dom";
 import { mountFriendsPanel } from "./friends-panel";
 import { createHudController } from "./hud";
 import { consumeInviteFromUrl } from "./leaderboard";
+import { CATEGORY_LABELS, MODE_META } from "./labels";
 import { createMenuSync, setupMenuTabs } from "./menu";
 import { createProgressPanel } from "./progress";
 import {
+  loadBests,
   loadCrosshair,
   loadDuration,
   loadSensitivity,
   saveDuration,
   saveSensitivity,
+  sessionKey,
   type SessionDuration,
 } from "./storage";
 import { renderSummary } from "./summary";
 import { setupTargetColor } from "./target-color";
 import type { HudSnapshot, TickResult } from "./types";
+
+const LOCK_HOLD_MS = 320;
+const UI_GUARD_MS = 500;
 
 async function bootstrap(): Promise<void> {
   await init();
@@ -40,37 +46,52 @@ async function bootstrap(): Promise<void> {
   const strafeHudEl = document.getElementById("strafe-hud")!;
   const peekHudEl = document.getElementById("peek-hud")!;
   const lockHintEl = document.getElementById("lock-hint")!;
+  const clickShield = byId<HTMLElement>("click-shield");
 
   let sessionDuration: SessionDuration = loadDuration();
   let currentMode = "aim_grid";
 
-  const inviteCode = consumeInviteFromUrl();
-  const friendsPanelEl = byId<HTMLElement>("tab-friends");
+  consumeInviteFromUrl();
 
-  function renderFriendsMenu(): void {
-    mountFriendsPanel(friendsPanelEl, currentMode, sessionDuration, {
-      limit: 10,
-      showMode: true,
-    });
-  }
-
-  /** Refetches only while the Amigos tab is the visible one. */
-  function refreshFriendsMenu(): void {
-    if (!friendsPanelEl.classList.contains("hidden")) renderFriendsMenu();
-  }
-
-  setupMenuTabs(inviteCode ? "friends" : "modes", (tab) => {
-    if (tab === "friends") renderFriendsMenu();
-  });
+  setupMenuTabs("modes");
   const syncMenuState = createMenuSync(engine);
 
-  const sensInput = byId<HTMLInputElement>("sens-input");
-  const modeCards = Array.from(document.querySelectorAll<HTMLButtonElement>(".mode-card"));
+  /* --------------------------------------------------------------- menu */
+
+  const modeRows = Array.from(document.querySelectorAll<HTMLButtonElement>(".mode-row"));
   const playBtn = byId<HTMLButtonElement>("play-btn");
-  const resetBtn = byId<HTMLButtonElement>("reset-btn");
   const durationButtons = Array.from(
     document.querySelectorAll<HTMLButtonElement>(".duration-option")
   );
+  const sensInput = byId<HTMLInputElement>("sens-input");
+
+  const heroCategory = byId<HTMLElement>("hero-category");
+  const heroName = byId<HTMLElement>("hero-name");
+  const heroDesc = byId<HTMLElement>("hero-desc");
+  const heroDuration = byId<HTMLElement>("hero-duration");
+  const heroBest = byId<HTMLElement>("hero-best");
+
+  const numberFmt = new Intl.NumberFormat("es-AR");
+
+  const modeProgressEl = byId<HTMLElement>("mode-progress");
+  const modeProgress = createProgressPanel(modeProgressEl, { height: 64 });
+
+  const friendsRailEl = byId<HTMLElement>("friends-rail");
+  const friendsRail = mountFriendsPanel(friendsRailEl, currentMode, sessionDuration, {
+    variant: "rail",
+    limit: 12,
+  });
+
+  function updateHero(): void {
+    const meta = MODE_META[currentMode];
+    heroCategory.textContent = meta ? CATEGORY_LABELS[meta.category] : "Entrenamiento";
+    heroName.textContent = meta ? meta.label : currentMode;
+    heroDesc.textContent = meta ? meta.description : "";
+    heroDuration.textContent = String(sessionDuration);
+    const best = loadBests()[sessionKey(currentMode, sessionDuration)];
+    heroBest.textContent = best !== undefined ? numberFmt.format(best) : "—";
+    heroBest.classList.toggle("is-empty", best === undefined);
+  }
 
   function updateDurationUI(): void {
     for (const btn of durationButtons) {
@@ -90,6 +111,23 @@ async function bootstrap(): Promise<void> {
     if (!isRoundActive()) engine.set_duration(sessionDuration);
   }
 
+  function selectMode(mode: string): void {
+    if (!mode || mode === currentMode) return;
+    currentMode = mode;
+    for (const row of modeRows) {
+      const active = row.dataset.mode === mode;
+      row.classList.toggle("active", active);
+      row.setAttribute("aria-pressed", String(active));
+    }
+    engine.set_mode(currentMode, true);
+    engine.set_duration(sessionDuration);
+    engine.render_idle();
+    syncMenuState();
+    updateHero();
+    modeProgress.render(currentMode, sessionDuration);
+    friendsRail.update(currentMode, sessionDuration);
+  }
+
   const savedSens = loadSensitivity();
   if (savedSens !== null) {
     sensInput.value = savedSens.toFixed(2);
@@ -98,10 +136,6 @@ async function bootstrap(): Promise<void> {
     sensInput.value = "1.00";
     engine.set_sensitivity(1.0);
   }
-
-  updateDurationUI();
-  engine.set_duration(sessionDuration);
-  refreshBestBadges(sessionDuration);
 
   function resizeCanvas(): void {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -119,36 +153,40 @@ async function bootstrap(): Promise<void> {
   const hud = createHudController(crosshair);
 
   let firingPulse = 0;
+  let roundFinishing = false;
+  let endGuardUntil = 0;
 
-  const progressToggle = byId<HTMLButtonElement>("progress-toggle");
-  const modeProgressEl = byId<HTMLElement>("mode-progress");
-  const modeProgress = createProgressPanel(modeProgressEl, { height: 146 });
-  let progressOpen = false;
+  /* ----------------------------------------------------- end-of-round fix */
 
-  function refreshModeProgress(): void {
-    if (progressOpen) modeProgress.render(currentMode, sessionDuration);
+  function isGuarded(): boolean {
+    return performance.now() < endGuardUntil;
   }
 
-  function setProgressOpen(open: boolean): void {
-    progressOpen = open;
-    modeProgressEl.classList.toggle("hidden", !open);
-    progressToggle.textContent = open ? "Ocultar progreso" : "Ver progreso";
-    progressToggle.setAttribute("aria-expanded", String(open));
-    if (open) modeProgress.render(currentMode, sessionDuration);
+  function beginEndOfRoundGuard(): void {
+    const total = LOCK_HOLD_MS + UI_GUARD_MS;
+    endGuardUntil = performance.now() + total;
+    clickShield.classList.remove("hidden");
+    input.blockUi(total);
+    // Keep the pointer locked while the summary appears, so residual clicks
+    // still land on the inert canvas instead of the browser or the buttons.
+    window.setTimeout(() => input.exitLock(), LOCK_HOLD_MS);
+    window.setTimeout(() => {
+      if (!isGuarded()) clickShield.classList.add("hidden");
+    }, total + 16);
   }
-
-  progressToggle.addEventListener("click", () => setProgressOpen(!progressOpen));
 
   const input = new RawInputController(
     canvas,
     (locked) => {
       if (locked) {
+        roundFinishing = false;
+        clickShield.classList.add("hidden");
         menuOverlay.classList.add("hidden");
         summaryModal.classList.add("hidden");
         hudEl.classList.remove("hidden");
         lockHintEl.classList.remove("hidden");
-        const hud = engine.get_hud_state() as HudSnapshot;
-        if (!hud.active || hud.finished) engine.set_duration(sessionDuration);
+        const snapshot = engine.get_hud_state() as HudSnapshot;
+        if (!snapshot.active || snapshot.finished) engine.set_duration(sessionDuration);
         engine.start_session();
       } else {
         hudEl.classList.add("hidden");
@@ -162,6 +200,7 @@ async function bootstrap(): Promise<void> {
       }
     },
     () => {
+      if (isGuarded()) return;
       engine.reset_session();
       engine.set_duration(sessionDuration);
       engine.start_session();
@@ -186,27 +225,14 @@ async function bootstrap(): Promise<void> {
       updateDurationUI();
       syncDuration();
       refreshBestBadges(next);
-      refreshModeProgress();
-      refreshFriendsMenu();
+      updateHero();
+      modeProgress.render(currentMode, sessionDuration);
+      friendsRail.update(currentMode, sessionDuration);
     });
   }
 
-  for (const card of modeCards) {
-    card.addEventListener("click", () => {
-      modeCards.forEach((c) => {
-        c.classList.remove("active");
-        c.setAttribute("aria-pressed", "false");
-      });
-      card.classList.add("active");
-      card.setAttribute("aria-pressed", "true");
-      currentMode = card.dataset.mode || "aim_grid";
-      engine.set_mode(currentMode, true);
-      engine.set_duration(sessionDuration);
-      engine.render_idle();
-      syncMenuState();
-      refreshModeProgress();
-      refreshFriendsMenu();
-    });
+  for (const row of modeRows) {
+    row.addEventListener("click", () => selectMode(row.dataset.mode || "aim_grid"));
   }
 
   setupCrosshairEditor(crosshair, initialCrosshair);
@@ -214,34 +240,38 @@ async function bootstrap(): Promise<void> {
   setupTargetColor(engine);
 
   playBtn.addEventListener("click", () => {
+    if (isGuarded()) return;
     void input.requestLock();
   });
 
-  resetBtn.addEventListener("click", () => {
-    engine.reset_session();
-    engine.set_duration(sessionDuration);
-    engine.render_idle();
-    syncMenuState();
-  });
-
   document.getElementById("sum-retry")!.addEventListener("click", () => {
+    if (isGuarded()) return;
     summaryModal.classList.add("hidden");
+    roundFinishing = false;
     engine.reset_session();
     engine.set_duration(sessionDuration);
     void input.requestLock();
   });
 
   document.getElementById("sum-menu")!.addEventListener("click", () => {
+    if (isGuarded()) return;
     summaryModal.classList.add("hidden");
+    roundFinishing = false;
     menuOverlay.classList.remove("hidden");
     engine.reset_session();
     engine.set_duration(sessionDuration);
     engine.render_idle();
     syncMenuState();
-    refreshModeProgress();
-    refreshFriendsMenu();
+    modeProgress.render(currentMode, sessionDuration);
+    friendsRail.update(currentMode, sessionDuration);
+    updateHero();
   });
 
+  updateDurationUI();
+  engine.set_duration(sessionDuration);
+  refreshBestBadges(sessionDuration);
+  updateHero();
+  modeProgress.render(currentMode, sessionDuration);
   engine.set_mode(currentMode, true);
   engine.render_idle();
   syncMenuState();
@@ -251,7 +281,7 @@ async function bootstrap(): Promise<void> {
     const dt = Math.min((now - lastTime) / 1000, 0.05);
     lastTime = now;
 
-    if (input.isLocked) {
+    if (input.isLocked && !roundFinishing) {
       const f = input.consumeFrameInput();
       const res = engine.tick(
         dt,
@@ -275,10 +305,12 @@ async function bootstrap(): Promise<void> {
       hud.update(res.hud, firingPulse, input.isLocked);
 
       if (res.events.session_finished) {
-        input.exitLock();
+        roundFinishing = true;
+        beginEndOfRoundGuard();
         renderSummary(res.hud, sessionDuration);
+        updateHero();
       }
-    } else {
+    } else if (!input.isLocked) {
       engine.render_idle();
     }
 

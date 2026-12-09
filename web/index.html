@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&family=Sora:wght@500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=Public+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
     <title>AIMT</title>
@@ -75,24 +75,24 @@
             <div class="menu-brand-wrap">
               <svg
                 class="brand-mark"
-                width="18"
-                height="18"
-                viewBox="0 0 18 18"
+                width="20"
+                height="20"
+                viewBox="0 0 20 20"
                 fill="none"
                 aria-hidden="true"
               >
-                <circle cx="9" cy="9" r="6.5" stroke="currentColor" stroke-width="1.5" />
+                <circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="1.4" />
                 <path
-                  d="M9 1.5V4.5M9 13.5V16.5M1.5 9H4.5M13.5 9H16.5"
+                  d="M10 2v3M10 15v3M2 10h3M15 10h3"
                   stroke="currentColor"
-                  stroke-width="1.5"
+                  stroke-width="1.4"
                   stroke-linecap="square"
                 />
-                <circle cx="9" cy="9" r="1.5" fill="#ff4655" />
+                <circle cx="10" cy="10" r="1.6" fill="currentColor" />
               </svg>
               <div class="brand-text">
                 <h1>AIMT</h1>
-                <span class="brand-sub">AIM TRAINER</span>
+                <span class="brand-sub">Aim trainer</span>
               </div>
             </div>
 
@@ -110,7 +110,7 @@
               </div>
 
               <div class="duration-control" role="group" aria-label="Duración de la sesión">
-                <span class="duration-label">Duración</span>
+                <span class="control-label">Duración</span>
                 <div class="duration-switch">
                   <button
                     type="button"
@@ -157,6 +157,25 @@
             </div>
           </section>
 
+          <section class="mode-hero" aria-live="polite">
+            <div class="mode-hero-lead">
+              <span class="mode-hero-cat" id="hero-category">Precisión estática</span>
+              <h2 class="mode-hero-name" id="hero-name">Gridshot</h2>
+              <p class="mode-hero-desc" id="hero-desc">
+                3 objetivos en cuadrícula. Velocidad y flicks.
+              </p>
+            </div>
+            <div class="mode-hero-best">
+              <span class="mode-hero-best-label">Mejor <span id="hero-duration">60</span>s</span>
+              <strong id="hero-best">—</strong>
+            </div>
+            <section
+              id="mode-progress"
+              class="progress-host mode-ribbon"
+              aria-label="Progreso del modo seleccionado"
+            ></section>
+          </section>
+
           <nav class="menu-tabs" role="tablist" aria-label="Secciones del menú">
             <button
               id="tab-btn-modes"
@@ -167,18 +186,7 @@
               aria-controls="tab-modes"
               data-tab-target="modes"
             >
-              Ejercicios <span class="tab-count">16</span>
-            </button>
-            <button
-              id="tab-btn-friends"
-              class="menu-tab"
-              type="button"
-              role="tab"
-              aria-selected="false"
-              aria-controls="tab-friends"
-              data-tab-target="friends"
-            >
-              Amigos
+              Ejercicios
             </button>
             <button
               id="tab-btn-crosshair"
@@ -211,201 +219,105 @@
               role="tabpanel"
               aria-labelledby="tab-btn-modes"
             >
-              <div class="modes-toolbar">
-                <div class="section-heading">
-                  <h2 class="section-title">Biblioteca de ejercicios</h2>
-                  <span class="section-sub">16 modos · elegí uno y empezá</span>
+              <div class="mode-sheet">
+                <div class="mode-sheet-col">
+                  <section class="sheet-group" aria-labelledby="sheet-static">
+                    <h3 id="sheet-static" class="sheet-group-title">Precisión estática</h3>
+                    <div class="sheet-rows">
+                      <button class="mode-row active" type="button" data-mode="aim_grid" aria-pressed="true">
+                        <span class="mode-row-name">Gridshot</span>
+                        <span class="mode-row-best" data-best="aim_grid">—</span>
+                      </button>
+                      <button class="mode-row" type="button" data-mode="aim_grid_3x3" aria-pressed="false">
+                        <span class="mode-row-name">Gridshot 3×3</span>
+                        <span class="mode-row-best" data-best="aim_grid_3x3">—</span>
+                      </button>
+                      <button class="mode-row" type="button" data-mode="headhunter" aria-pressed="false">
+                        <span class="mode-row-name">Headhunter</span>
+                        <span class="mode-row-best" data-best="headhunter">—</span>
+                      </button>
+                      <button class="mode-row" type="button" data-mode="aim_micro" aria-pressed="false">
+                        <span class="mode-row-name">Micro-Flick</span>
+                        <span class="mode-row-best" data-best="aim_micro">—</span>
+                      </button>
+                      <button class="mode-row" type="button" data-mode="micro_cluster" aria-pressed="false">
+                        <span class="mode-row-name">Micro Cluster</span>
+                        <span class="mode-row-best" data-best="micro_cluster">—</span>
+                      </button>
+                      <button class="mode-row" type="button" data-mode="range" aria-pressed="false">
+                        <span class="mode-row-name">Static Bots</span>
+                        <span class="mode-row-best" data-best="range">—</span>
+                      </button>
+                    </div>
+                  </section>
+
+                  <section class="sheet-group" aria-labelledby="sheet-tracking">
+                    <h3 id="sheet-tracking" class="sheet-group-title">Tracking</h3>
+                    <div class="sheet-rows">
+                      <button class="mode-row" type="button" data-mode="tracking" aria-pressed="false">
+                        <span class="mode-row-name">Tracking</span>
+                        <span class="mode-row-best" data-best="tracking">—</span>
+                      </button>
+                      <button class="mode-row" type="button" data-mode="reactive_track" aria-pressed="false">
+                        <span class="mode-row-name">Reactive Track</span>
+                        <span class="mode-row-best" data-best="reactive_track">—</span>
+                      </button>
+                    </div>
+                  </section>
                 </div>
-                <button
-                  id="progress-toggle"
-                  class="btn-mini"
-                  type="button"
-                  aria-expanded="false"
-                  aria-controls="mode-progress"
-                >
-                  Ver progreso
-                </button>
+
+                <div class="mode-sheet-col">
+                  <section class="sheet-group" aria-labelledby="sheet-dynamic">
+                    <h3 id="sheet-dynamic" class="sheet-group-title">Clicking dinámico</h3>
+                    <div class="sheet-rows">
+                      <button class="mode-row" type="button" data-mode="variety" aria-pressed="false">
+                        <span class="mode-row-name">Variety</span>
+                        <span class="mode-row-best" data-best="variety">—</span>
+                      </button>
+                      <button class="mode-row" type="button" data-mode="grow" aria-pressed="false">
+                        <span class="mode-row-name">Grow</span>
+                        <span class="mode-row-best" data-best="grow">—</span>
+                      </button>
+                      <button class="mode-row" type="button" data-mode="reflex" aria-pressed="false">
+                        <span class="mode-row-name">Reflejos</span>
+                        <span class="mode-row-best" data-best="reflex">—</span>
+                      </button>
+                      <button class="mode-row" type="button" data-mode="dynamic" aria-pressed="false">
+                        <span class="mode-row-name">Dynamic Click</span>
+                        <span class="mode-row-best" data-best="dynamic">—</span>
+                      </button>
+                      <button class="mode-row" type="button" data-mode="bounce" aria-pressed="false">
+                        <span class="mode-row-name">Bounce</span>
+                        <span class="mode-row-best" data-best="bounce">—</span>
+                      </button>
+                      <button class="mode-row" type="button" data-mode="switching" aria-pressed="false">
+                        <span class="mode-row-name">Switching</span>
+                        <span class="mode-row-best" data-best="switching">—</span>
+                      </button>
+                    </div>
+                  </section>
+
+                  <section class="sheet-group" aria-labelledby="sheet-movement">
+                    <h3 id="sheet-movement" class="sheet-group-title">Movimiento y ángulos</h3>
+                    <div class="sheet-rows">
+                      <button class="mode-row" type="button" data-mode="ad_strafe" aria-pressed="false">
+                        <span class="mode-row-name">A-D Strafe</span>
+                        <span class="mode-row-best" data-best="ad_strafe">—</span>
+                      </button>
+                      <button class="mode-row" type="button" data-mode="hold" aria-pressed="false">
+                        <span class="mode-row-name">Angle Hold</span>
+                        <span class="mode-row-best" data-best="hold">—</span>
+                      </button>
+                    </div>
+                  </section>
+                </div>
               </div>
 
-              <section
-                id="mode-progress"
-                class="progress-host hidden"
-                aria-label="Progreso del modo seleccionado"
-              ></section>
-
-              <div id="mode-grid" class="mode-library">
-                <section class="mode-group mode-group--static" aria-labelledby="mode-group-static">
-                  <div class="mode-group-head">
-                    <span id="mode-group-static" class="mode-group-title">Precisión estática</span>
-                    <span class="mode-group-count">06</span>
-                  </div>
-                  <div class="mode-grid">
-                    <button class="mode-card active" type="button" data-mode="aim_grid" aria-pressed="true">
-                      <span class="mode-card-top">
-                        <span class="mode-code">01</span>
-                        <span class="mode-best" data-best="aim_grid">Mejor 60s: --</span>
-                      </span>
-                      <span class="mode-title">Gridshot</span>
-                      <span class="mode-desc">3 objetivos en cuadrícula. Velocidad y flicks.</span>
-                    </button>
-                    <button class="mode-card" type="button" data-mode="aim_grid_3x3" aria-pressed="false">
-                      <span class="mode-card-top">
-                        <span class="mode-code">02</span>
-                        <span class="mode-best" data-best="aim_grid_3x3">Mejor 60s: --</span>
-                      </span>
-                      <span class="mode-title">Gridshot 3×3</span>
-                      <span class="mode-desc">Bloque compacto con respawn en slot libre.</span>
-                    </button>
-                    <button class="mode-card" type="button" data-mode="headhunter" aria-pressed="false">
-                      <span class="mode-card-top">
-                        <span class="mode-code">03</span>
-                        <span class="mode-best" data-best="headhunter">Mejor 60s: --</span>
-                      </span>
-                      <span class="mode-title">Headhunter</span>
-                      <span class="mode-desc">Un objetivo por vez a altura de cabeza.</span>
-                    </button>
-                    <button class="mode-card" type="button" data-mode="aim_micro" aria-pressed="false">
-                      <span class="mode-card-top">
-                        <span class="mode-code">04</span>
-                        <span class="mode-best" data-best="aim_micro">Mejor 60s: --</span>
-                      </span>
-                      <span class="mode-title">Micro-Flick</span>
-                      <span class="mode-desc">Objetivos chicos a media y larga distancia.</span>
-                    </button>
-                    <button class="mode-card" type="button" data-mode="micro_cluster" aria-pressed="false">
-                      <span class="mode-card-top">
-                        <span class="mode-code">05</span>
-                        <span class="mode-best" data-best="micro_cluster">Mejor 60s: --</span>
-                      </span>
-                      <span class="mode-title">Micro Cluster</span>
-                      <span class="mode-desc">Dos blancos diminutos en un cluster fijo.</span>
-                    </button>
-                    <button class="mode-card" type="button" data-mode="range" aria-pressed="false">
-                      <span class="mode-card-top">
-                        <span class="mode-code">06</span>
-                        <span class="mode-best" data-best="range">Mejor 60s: --</span>
-                      </span>
-                      <span class="mode-title">Static Bots</span>
-                      <span class="mode-desc">Pared de 24 bots. Limpiá todo para terminar.</span>
-                    </button>
-                  </div>
-                </section>
-
-                <section class="mode-group mode-group--dynamic" aria-labelledby="mode-group-dynamic">
-                  <div class="mode-group-head">
-                    <span id="mode-group-dynamic" class="mode-group-title">Clicking dinámico</span>
-                    <span class="mode-group-count">06</span>
-                  </div>
-                  <div class="mode-grid">
-                    <button class="mode-card" type="button" data-mode="variety" aria-pressed="false">
-                      <span class="mode-card-top">
-                        <span class="mode-code">07</span>
-                        <span class="mode-best" data-best="variety">Mejor 60s: --</span>
-                      </span>
-                      <span class="mode-title">Variety</span>
-                      <span class="mode-desc">Tamaños y distancias mezclados en pantalla.</span>
-                    </button>
-                    <button class="mode-card" type="button" data-mode="grow" aria-pressed="false">
-                      <span class="mode-card-top">
-                        <span class="mode-code">08</span>
-                        <span class="mode-best" data-best="grow">Mejor 60s: --</span>
-                      </span>
-                      <span class="mode-title">Grow</span>
-                      <span class="mode-desc">Aparecen chicos y crecen; más chicos, más puntos.</span>
-                    </button>
-                    <button class="mode-card" type="button" data-mode="reflex" aria-pressed="false">
-                      <span class="mode-card-top">
-                        <span class="mode-code">09</span>
-                        <span class="mode-best" data-best="reflex">Mejor 60s: --</span>
-                      </span>
-                      <span class="mode-title">Reflejos</span>
-                      <span class="mode-desc">Un objetivo aleatorio durante 0,75 s.</span>
-                    </button>
-                    <button class="mode-card" type="button" data-mode="dynamic" aria-pressed="false">
-                      <span class="mode-card-top">
-                        <span class="mode-code">10</span>
-                        <span class="mode-best" data-best="dynamic">Mejor 60s: --</span>
-                      </span>
-                      <span class="mode-title">Dynamic Click</span>
-                      <span class="mode-desc">Strafea, frena y desaparece. Click en ventana.</span>
-                    </button>
-                    <button class="mode-card" type="button" data-mode="bounce" aria-pressed="false">
-                      <span class="mode-card-top">
-                        <span class="mode-code">11</span>
-                        <span class="mode-best" data-best="bounce">Mejor 60s: --</span>
-                      </span>
-                      <span class="mode-title">Bounce</span>
-                      <span class="mode-desc">Bots con gravedad. Derribalos en el aire.</span>
-                    </button>
-                    <button class="mode-card" type="button" data-mode="switching" aria-pressed="false">
-                      <span class="mode-card-top">
-                        <span class="mode-code">12</span>
-                        <span class="mode-best" data-best="switching">Mejor 60s: --</span>
-                      </span>
-                      <span class="mode-title">Switching</span>
-                      <span class="mode-desc">Solo el resaltado cuenta. Cambiá de objetivo.</span>
-                    </button>
-                  </div>
-                </section>
-
-                <section class="mode-group mode-group--tracking" aria-labelledby="mode-group-tracking">
-                  <div class="mode-group-head">
-                    <span id="mode-group-tracking" class="mode-group-title">Tracking</span>
-                    <span class="mode-group-count">02</span>
-                  </div>
-                  <div class="mode-grid">
-                    <button class="mode-card" type="button" data-mode="tracking" aria-pressed="false">
-                      <span class="mode-card-top">
-                        <span class="mode-code">13</span>
-                        <span class="mode-best" data-best="tracking">Mejor 60s: --</span>
-                      </span>
-                      <span class="mode-title">Tracking</span>
-                      <span class="mode-desc">Seguimiento continuo con cambios de dirección.</span>
-                    </button>
-                    <button class="mode-card" type="button" data-mode="reactive_track" aria-pressed="false">
-                      <span class="mode-card-top">
-                        <span class="mode-code">14</span>
-                        <span class="mode-best" data-best="reactive_track">Mejor 60s: --</span>
-                      </span>
-                      <span class="mode-title">Reactive Track</span>
-                      <span class="mode-desc">Esquives, reversiones y teletransportes cortos.</span>
-                    </button>
-                  </div>
-                </section>
-
-                <section class="mode-group mode-group--movement" aria-labelledby="mode-group-movement">
-                  <div class="mode-group-head">
-                    <span id="mode-group-movement" class="mode-group-title">Movimiento y ángulos</span>
-                    <span class="mode-group-count">02</span>
-                  </div>
-                  <div class="mode-grid">
-                    <button class="mode-card" type="button" data-mode="ad_strafe" aria-pressed="false">
-                      <span class="mode-card-top">
-                        <span class="mode-code">15</span>
-                        <span class="mode-best" data-best="ad_strafe">Mejor 60s: --</span>
-                      </span>
-                      <span class="mode-title">A-D Strafe</span>
-                      <span class="mode-desc">Movimiento lateral con counter-strafe.</span>
-                    </button>
-                    <button class="mode-card" type="button" data-mode="hold" aria-pressed="false">
-                      <span class="mode-card-top">
-                        <span class="mode-code">16</span>
-                        <span class="mode-best" data-best="hold">Mejor 60s: --</span>
-                      </span>
-                      <span class="mode-title">Angle Hold</span>
-                      <span class="mode-desc">Rendija angosta: dispará antes de que cruce.</span>
-                    </button>
-                  </div>
-                </section>
-              </div>
+              <p class="sheet-note">
+                Los récords se guardan por modo y duración. Cambiá entre 30s y 60s para ver
+                la otra tabla.
+              </p>
             </section>
-
-            <section
-              id="tab-friends"
-              class="tab-panel hidden"
-              role="tabpanel"
-              aria-labelledby="tab-btn-friends"
-            ></section>
 
             <section
               id="tab-crosshair"
@@ -672,9 +584,10 @@
 
           <footer class="menu-footer">
             <button id="play-btn" class="btn-primary" type="button">Iniciar entrenamiento</button>
-            <button id="reset-btn" class="btn-secondary" type="button">Reiniciar</button>
           </footer>
         </aside>
+
+        <aside id="friends-rail" class="friends-rail" aria-label="Ranking de amigos"></aside>
 
         <div class="arena-stage-hint" aria-hidden="true">
           <span id="stage-action-hint">Click en la arena para comenzar</span>
@@ -687,7 +600,13 @@
 
       <!-- Post-Session Summary Modal -->
       <div id="summary-modal" class="overlay hidden">
-        <div class="panel summary-panel">
+        <div
+          class="panel summary-panel"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="summary-title"
+          tabindex="-1"
+        >
           <span class="tag">RONDA COMPLETADA</span>
           <div class="summary-title-row">
             <h2 id="summary-title">Resultados</h2>
@@ -750,11 +669,14 @@
             Deltas comparados con tu última sesión de este modo y duración.
           </p>
           <div class="actions">
-            <button id="sum-retry" class="btn-primary">Reintentar</button>
-            <button id="sum-menu" class="btn-secondary">Cambiar Ejercicio</button>
+            <button id="sum-menu" class="btn-secondary">Volver al menú</button>
+            <button id="sum-retry" class="btn-primary">Reiniciar</button>
           </div>
         </div>
       </div>
+
+      <!-- Absorbs residual clicks while the end-of-round guard is active -->
+      <div id="click-shield" class="click-shield hidden" aria-hidden="true"></div>
     </div>
 
     <script type="module" src="/src/main.ts"></script>

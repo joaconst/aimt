@@ -14,11 +14,12 @@ El motor corre íntegramente en Rust (`wasm32-unknown-unknown`): cámara, físic
 - **Cronómetro desde el primer impacto**: tiempo, puntos y precisión quedan en cero hasta acertar el primer objetivo. Los fallos previos dan feedback pero no cuentan; el timer de la ronda tampoco arranca.
 - **Counter-Strafe**: siempre activo; deadzone de precisión al 28% de la velocidad máxima, dispersión por movimiento y HUD de velocidad.
 - **HUD en tiempo real** y **resumen por ronda con deltas** porcentuales contra la sesión anterior de ese modo y duración, badge de `NUEVO RÉCORD`, mejores marcas en `localStorage` (separadas por duración) y **editor de mira compatible con Valorant** (import/export de códigos, ajustes que existen en el juego y **biblioteca de miras guardadas** con nombre, preview, carga y borrado).
-- **Gráfico de progreso por modo**: al terminar cada ronda el resumen muestra la evolución de puntos, precisión, aciertos y la stat propia del modo (reacción, deadzone, racha o tracking), con lectura al pasar el mouse. Desde el menú se puede abrir el mismo gráfico con **Ver progreso** para el ejercicio seleccionado. Guarda las últimas 40 sesiones de cada modo y duración.
+- **Gráfico de progreso por modo**: la tira de progreso queda siempre visible en el menú (debajo del modo activo) y en el resumen, con una línea fina de tinta, el último punto en el color de señal y el récord como línea punteada. Muestra puntos, precisión, aciertos y la stat propia del modo (reacción, deadzone, racha o tracking), con lectura al pasar el mouse. Guarda las últimas 40 sesiones de cada modo y duración.
 - **Arena nocturna teal** con cielo abierto sobre el muro trasero: fondo 100% procedural, sin texturas externas.
 - **Audio procedural** (Web Audio API) con **cinco perfiles** elegibles en Ajustes: `Actual` (el de siempre), `Satisfactorio` (click seco; impacto con pop cristalino + ding + grave y pitch que sube con la racha), `Competitivo` (ding de headshot seco, sin cola ni melodía), `ASMR / Tacto` (clicks y tics suaves, sin tono) y `Grave` (sub-grave contundente). Incluye **volumen maestro** persistido. Los impactos son solo sonido: no hay punto azul de hit.
 - **Color de los blancos**: los objetivos se pueden pintar con los 8 presets de Valorant (los mismos del color de la mira, rojo por defecto). La urgencia de Reflejos/Dynamic Click/Angle Hold se lee por brillo y en Switching el bot activo se resalta sobre el mismo tono, así el color elegido no rompe ninguna lectura.
-- **Ranking de amigos por grupo**: al terminar cada ronda, y desde la pestaña **Amigos** del menú, ves la tabla de tu grupo para ese modo y duración, con tu fila resaltada y la distancia al primero. Sin cuentas: un id anónimo por dispositivo + el nombre que elegís una vez, y un **código de grupo de 8 caracteres** que se comparte con un link `?g=CODE`. Guarda solo el mejor puntaje de cada jugador en Redis (`ZADD ... GT`).
+- **Ranking de amigos por grupo**: el rail de la derecha queda siempre visible sobre la arena y muestra la tabla de tu grupo para el modo y duración activos, con cuatro métricas ordenables —puntos, aciertos (o tracking), precisión y racha— y tu fila resaltada. La gestión del grupo (crear, unirse, código, nombre y salir) vive en el mismo rail. Sin cuentas: un id anónimo por dispositivo + el nombre que elegís una vez, y un **código de grupo de 8 caracteres** que se comparte con un link `?g=CODE`. Redis guarda el mejor valor de cada métrica por jugador.
+- **Tema Grafito**: una sola superficie plana (grafito, tinta y reglas finas) para menú, rail y resumen de ronda. El acento es único y se deriva del color de blancos elegido en Ajustes: mismo matiz, apagado a un tono de planilla, así el menú acompaña al objetivo sin neón. El HUD conserva su shell oscuro.
 
 ## Requisitos
 
@@ -216,12 +217,12 @@ aimt/
     │   ├── main.ts             # Bootstrap, input, loop y handoff al resumen
     │   ├── input.ts            # Pointer Lock + input crudo
     │   ├── hud.ts              # HUD en vivo
-    │   ├── menu.ts             # Tabs, tarjetas y estado del menú
+    │   ├── menu.ts             # Tabs, planilla de modos y estado del menú
     │   ├── summary.ts          # Resumen, deltas y récord
     │   ├── history.ts          # Historial de sesiones por modo (localStorage)
-    │   ├── progress.ts         # Gráfico SVG de progreso con tabs y hover
+    │   ├── progress.ts         # Tira SVG de progreso con tabs y hover
     │   ├── leaderboard.ts      # Identidad anónima, grupo y API del ranking
-    │   ├── friends-panel.ts    # Tabla de amigos (resumen y pestaña del menú)
+    │   ├── friends-panel.ts    # Tabla de amigos (rail del menú y resumen)
     │   ├── session-stats.ts    # Stats compartidas entre resumen e historial
     │   ├── storage.ts          # Bests, sesiones, sensibilidad, mira y ajustes
     │   ├── badges.ts           # Badges de mejores marcas
@@ -234,7 +235,7 @@ aimt/
     │   ├── crosshair.ts        # Renderer de la mira
     │   ├── valorantCrosshair.ts # Modelo, límites, parser y serializer de códigos
     │   ├── types.ts            # Tipos compartidos (HUD, tick)
-    │   ├── labels.ts           # Nombres de modos
+    │   ├── labels.ts           # Nombres, categorías y descripciones de modos
     │   ├── dom.ts              # Helpers de DOM
     │   ├── style.css           # Entry con `@import`
     │   ├── styles/             # base, hud, menu, friends, progress y summary
@@ -245,9 +246,11 @@ aimt/
 ## Notas
 
 - El cronómetro y las estadísticas arrancan con el primer impacto: antes de eso podés disparar sin penalización y el reloj sigue en la duración elegida.
+- Al terminar una ronda el pointer lock se retiene 320 ms y una guarda de 500 ms absorbe los clics residuales, así el spam de disparos no cae en “Reiniciar” ni reinicia sin querer. “Reiniciar” ya no está en el footer: sigue disponible con `R` y con el botón “Reiniciar” del resumen.
 - El resumen compara cada métrica contra la última sesión guardada de ese modo y duración; la primera vez muestra `-` y el badge `NUEVO RÉCORD` aparece solo si superás tu mejor marca de esa duración.
 - `docs/ROADMAP.md` concentra el backlog de polish; `docs/implementation_plan.md` y `docs/implementation_view_plan.md` son las notas de diseño originales.
 - El ranking no usa cuentas: `aimt_player_id` es un UUID aleatorio del dispositivo, `aimt_player_name` el nombre elegido y `aimt_group` el código activo. El grupo se comparte con el link `?g=CODE` o dictando el código; salir del grupo y crear otro genera un código nuevo.
+- El color de blancos se guarda como índice de la lista de presets en `aimt_target_color`; el acento del menú se deriva de ese mismo preset en `target-color.ts` (sin guardar un tono aparte).
 - El gráfico de progreso guarda las últimas 40 sesiones de cada modo en `localStorage` (`aimt_history`); no sale del navegador.
 - `web/src/wasm/` es generado por `wasm-pack` y se versiona para que Vercel no necesite Rust; después de tocar el motor hay que regenerarlo con `npm run wasm` y commitearlo.
 - Si editás Rust con `npm run dev` ya corriendo, Vite no recompila el WASM: reiniciá el dev server (o corré `npm run wasm`) para ver los cambios.

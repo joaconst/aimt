@@ -37,6 +37,8 @@ export class RawInputController {
   private mouseJustPressed = false;
   private skipNextMove = false;
   private readonly scalesWithDpr = browserScalesMovement();
+  /** Ignores clicks and R while the end-of-round guard is active. */
+  private uiBlockedUntil = 0;
 
   public isLocked = false;
 
@@ -46,6 +48,7 @@ export class RawInputController {
     private onRestartShortcut: () => void
   ) {
     this.canvas.addEventListener("click", () => {
+      if (this.uiBlocked()) return;
       void this.requestLock();
     });
 
@@ -104,6 +107,7 @@ export class RawInputController {
 
     window.addEventListener("keydown", (e: KeyboardEvent) => {
       if (!this.isLocked) return;
+      if (this.uiBlocked()) return;
       switch (e.code) {
         case "KeyA":
           this.keysMask |= KEY_A;
@@ -144,6 +148,7 @@ export class RawInputController {
   }
 
   async requestLock(): Promise<void> {
+    if (this.uiBlocked()) return;
     if (document.pointerLockElement === this.canvas) return;
     try {
       const maybePromise = (
@@ -176,6 +181,22 @@ export class RawInputController {
     if (document.pointerLockElement === this.canvas) {
       document.exitPointerLock();
     }
+  }
+
+  /** Blocks lock requests and R until the end-of-round guard expires. */
+  blockUi(ms: number): void {
+    this.uiBlockedUntil = Math.max(
+      this.uiBlockedUntil,
+      performance.now() + Math.max(0, ms)
+    );
+  }
+
+  isUiBlocked(): boolean {
+    return this.uiBlocked();
+  }
+
+  private uiBlocked(): boolean {
+    return performance.now() < this.uiBlockedUntil;
   }
 
   consumeFrameInput(): FrameInput {

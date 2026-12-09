@@ -13,20 +13,35 @@ import {
   type Board,
   type BoardRow,
 } from "./leaderboard";
-import { MODE_LABELS } from "./labels";
+import { isTrackingMode, MODE_LABELS } from "./labels";
 import type { HudSnapshot } from "./types";
 
 export interface FriendsPanelOptions {
   /** Finished round to upload before reading the board (summary only). */
   submit?: HudSnapshot;
-  /** Rows shown; the menu has room for more than the summary. */
+  /** Rows shown; the rail has room for more than the summary. */
   limit?: number;
-  /** Menu only: show which mode + duration the board belongs to. */
-  showMode?: boolean;
+  /** `rail` is the always-on right dock; `summary` is the compact card. */
+  variant?: "rail" | "summary";
 }
 
+export interface FriendsPanelHandle {
+  /** Switches the board to another mode + duration. */
+  update(mode: string, duration: number, submit?: HudSnapshot): void;
+}
+
+type SortKey = "score" | "hits" | "accuracy" | "streak";
+
 const NAME_MAX = 16;
-const format = new Intl.NumberFormat("es-AR");
+const scoreFmt = new Intl.NumberFormat("es-AR");
+
+function pct(value: number | null): string {
+  return value === null || !Number.isFinite(value) ? "—" : `${value.toFixed(1)}%`;
+}
+
+function int(value: number | null): string {
+  return value === null || !Number.isFinite(value) ? "—" : scoreFmt.format(value);
+}
 
 function messageOf(error: unknown): string {
   if (error instanceof Error && error.message) {
@@ -55,7 +70,7 @@ function paragraph(className: string, text: string): HTMLParagraphElement {
 
 function button(
   label: string,
-  variant: "primary" | "ghost" | "danger",
+  variant: "primary" | "ghost" | "danger" | "link",
   onClick?: () => void
 ): HTMLButtonElement {
   const node = element("button", `friends-btn friends-btn--${variant}`);
@@ -99,19 +114,6 @@ function textField(label: string, options: FieldOptions): HTMLLabelElement {
   return wrap;
 }
 
-function rowView(row: BoardRow, rank: number): HTMLLIElement {
-  const item = element("li", row.me ? "friends-row is-me" : "friends-row");
-  const place = element("span", "friends-rank");
-  place.textContent = String(rank);
-  const name = element("span", "friends-name");
-  name.textContent = row.name;
-  name.title = row.name;
-  const score = element("span", "friends-score");
-  score.textContent = format.format(row.score);
-  item.append(place, name, score);
-  return item;
-}
-
 /**
  * Renders the friends leaderboard into `host` and wires its small state
  * machine: onboarding → name gate → loading → board / error. All names go
@@ -119,13 +121,23 @@ function rowView(row: BoardRow, rank: number): HTMLLIElement {
  */
 export function mountFriendsPanel(
   host: HTMLElement,
-  mode: string,
-  duration: number,
+  initialMode: string,
+  initialDuration: number,
   options: FriendsPanelOptions = {}
-): void {
-  const limit = options.limit ?? 5;
-  const panel = element("div", "friends-panel");
+): FriendsPanelHandle {
+  const variant = options.variant ?? "summary";
+  const limit = options.limit ?? (variant === "rail" ? 14 : 5);
+  const panel = element(
+    "div",
+    variant === "rail" ? "friends-panel friends-panel--rail" : "friends-panel friends-panel--summary"
+  );
   host.replaceChildren(panel);
+
+  let mode = initialMode;
+  let duration = initialDuration;
+
+  /** Last board per `mode:duration`, so switching back is instant. */
+  const cache = new Map<string, Board>();
 
   let board: Board | null = null;
   let error: string | null = null;
@@ -133,6 +145,9 @@ export function mountFriendsPanel(
   let loading = false;
   let busy = false;
   let editingName = false;
+  let sortKey: SortKey = "score";
+  /** -1 = descending, the default for every metric. */
+  let sortDir: -1 | 1 = -1;
   /** Discards the result of a request that a newer one replaced. */
   let requestId = 0;
 
@@ -140,6 +155,11 @@ export function mountFriendsPanel(
   let draftCode = "";
   /** Round waiting for a group: created/joined from the summary still counts. */
   let pendingSubmit = options.submit;
+
+  const keyOf = (nextMode: string, nextDuration: number): string =>
+    `${nextMode}:${Math.round(nextDuration)}`;
+
+  const trackingMode = (): boolean => isTrackingMode(mode);
 
   /* ----------------------------------------------------------- data flow */
 
@@ -154,11 +174,21 @@ export function mountFriendsPanel(
       return;
     }
 
-    const current = (requestId += 1);
-    if (submit) pendingSubmit = undefined;
-    loading = true;
+    const fetchMode = mode;
+    const fetchDuration = duration;
+    const key = keyOf(fetchMode, fetchDuration);
+    const cached = cache.get(key) ?? null;
+
+    if (submit) {
+      pendingSubmit = undefined;
+      cache.delete(key);
+    }
+
+    board = cached;
     error = null;
     notice = null;
+    loading = cached === null;
+    const current = (requestId += 1);
     render();
 
     void (async () => {
@@ -172,15 +202,21 @@ export function mountFriendsPanel(
         }
       }
       try {
-        const next = await fetchBoard(mode, duration);
+        const next = await fetchBoard(fetchMode, Math.round(fetchDuration));
+        cache.set(key, next);
         if (current !== requestId) return;
         board = next;
         loading = false;
+        error = null;
         render();
       } catch (failure) {
         if (current !== requestId) return;
         loading = false;
-        error = messageOf(failure);
+        if (board) {
+          notice = `No se pudo actualizar. ${messageOf(failure)}`;
+        } else {
+          error = messageOf(failure);
+        }
         render();
       }
     })();
@@ -192,6 +228,7 @@ export function mountFriendsPanel(
   function refreshAfterGroup(): void {
     const queued = pendingSubmit;
     pendingSubmit = undefined;
+    cache.clear();
     refresh(queued);
   }
 
@@ -296,6 +333,7 @@ export function mountFriendsPanel(
     if (!window.confirm("¿Salir del grupo? Podés volver con el código.")) return;
     requestId += 1;
     leaveGroup();
+    cache.clear();
     board = null;
     error = null;
     loading = false;
@@ -309,13 +347,14 @@ export function mountFriendsPanel(
     const code = getGroupCode();
     if (!code) return;
     const link = inviteLink(code);
-    const copyBtn = panel.querySelector<HTMLButtonElement>('[data-role="copy"]');
+    const copyBtn = panel.querySelector<HTMLElement>('[data-role="copy"]');
     try {
       await navigator.clipboard.writeText(link);
       if (copyBtn) {
+        const previous = copyBtn.textContent;
         copyBtn.textContent = "¡Copiado!";
         window.setTimeout(() => {
-          if (copyBtn.isConnected) copyBtn.textContent = "Copiar invitación";
+          if (copyBtn.isConnected) copyBtn.textContent = previous;
         }, 1600);
       }
     } catch {
@@ -325,44 +364,127 @@ export function mountFriendsPanel(
 
   /* -------------------------------------------------------------- views */
 
+  function headerButton(label: string, key: SortKey): HTMLButtonElement {
+    const btn = element("button", "friends-th friends-th--num");
+    btn.type = "button";
+    btn.dataset.sort = key;
+    const arrow = sortKey === key ? (sortDir === -1 ? " ↓" : " ↑") : "";
+    btn.textContent = `${label}${arrow}`;
+    btn.classList.toggle("active", sortKey === key);
+    btn.setAttribute(
+      "aria-sort",
+      sortKey === key ? (sortDir === -1 ? "descending" : "ascending") : "none"
+    );
+    btn.addEventListener("click", () => {
+      if (sortKey === key) sortDir = sortDir === -1 ? 1 : -1;
+      else {
+        sortKey = key;
+        sortDir = -1;
+      }
+      render();
+    });
+    return btn;
+  }
+
+  function valueOf(row: BoardRow, key: SortKey): number | null {
+    if (key === "score") return row.score;
+    if (key === "hits") return trackingMode() ? row.tracking : row.hits;
+    if (key === "accuracy") return trackingMode() ? null : row.accuracy;
+    return row.streak;
+  }
+
+  function sortedRows(data: Board): BoardRow[] {
+    return [...data.rows].sort((a, b) => {
+      const va = valueOf(a, sortKey);
+      const vb = valueOf(b, sortKey);
+      if (va === null && vb === null) return a.name.localeCompare(b.name);
+      if (va === null) return 1;
+      if (vb === null) return -1;
+      return sortDir * (va - vb);
+    });
+  }
+
+  function rowView(row: BoardRow, rank: number): HTMLElement {
+    const item = element("div", row.me ? "friends-row is-me" : "friends-row");
+    item.setAttribute("role", "row");
+
+    const place = element("span", "friends-rank");
+    place.setAttribute("role", "cell");
+    place.textContent = String(rank);
+
+    const name = element("span", "friends-name");
+    name.setAttribute("role", "cell");
+    name.textContent = row.name;
+    name.title = row.name;
+
+    const cell = (key: SortKey, text: string): HTMLSpanElement => {
+      const node = element("span", "friends-cell");
+      node.setAttribute("role", "cell");
+      node.textContent = text;
+      node.classList.toggle("is-sort", sortKey === key);
+      return node;
+    };
+
+    const tracking = trackingMode();
+    item.append(
+      place,
+      name,
+      cell("score", scoreFmt.format(row.score)),
+      cell(
+        "hits",
+        tracking ? pct(row.tracking) : int(row.hits)
+      ),
+      cell("accuracy", tracking ? "—" : pct(row.accuracy)),
+      cell("streak", int(row.streak))
+    );
+    return item;
+  }
+
+  function headView(): HTMLElement {
+    const head = element("div", "friends-head");
+    const row = element("div", "friends-head-row");
+
+    const title = element("h3", "friends-title");
+    title.textContent = "Amigos";
+    row.append(title);
+
+    const code = getGroupCode();
+    if (code) {
+      const chip = element("button", "friends-code");
+      chip.type = "button";
+      chip.textContent = code;
+      chip.title = "Copiar invitación";
+      chip.addEventListener("click", () => void copyInvite());
+      row.append(chip);
+    }
+    head.append(row);
+
+    const sub = element("div", "friends-sub");
+    const modeChip = element("span", "friends-mode");
+    modeChip.textContent = `${MODE_LABELS[mode] || mode} · ${Math.round(duration)}s`;
+    sub.append(modeChip);
+
+    if (code && getPlayerName() && board && !loading && !error) {
+      const count = element("span", "friends-count");
+      count.textContent = `${board.total} en la tabla`;
+      sub.append(count);
+      const refreshBtn = button("Actualizar", "link", () => refresh());
+      refreshBtn.classList.add("friends-refresh");
+      sub.append(refreshBtn);
+    }
+    head.append(sub);
+    return head;
+  }
+
   function render(): void {
     panel.replaceChildren();
     const code = getGroupCode();
     const name = getPlayerName();
 
-    const head = element("div", "friends-head");
-    const title = element("h3", "friends-title");
-    title.textContent = "Amigos";
-    head.append(title);
-
-    if (options.showMode) {
-      const modeChip = element("span", "friends-mode");
-      modeChip.textContent = `${MODE_LABELS[mode] || mode} · ${Math.round(duration)}s`;
-      head.append(modeChip);
-    }
-
-    if (code) {
-      const chip = element("button", "friends-chip");
-      chip.type = "button";
-      chip.textContent = code;
-      chip.title = "Copiar invitación";
-      chip.addEventListener("click", () => void copyInvite());
-      head.append(chip);
-    }
-
-    if (code && name && board && !loading && !error) {
-      const count = element("span", "friends-count");
-      count.textContent = `${board.total} en la tabla`;
-      head.append(count);
-      const refreshBtn = button("Actualizar", "ghost", () => refresh());
-      refreshBtn.classList.add("friends-refresh");
-      head.append(refreshBtn);
-    }
-
-    panel.append(head);
+    panel.append(headView());
 
     if (!code) {
-      panel.append(onboardingView());
+      panel.append(variant === "summary" ? summaryNoGroupView() : onboardingView());
     } else if (!name) {
       panel.append(nameGateView(code));
     } else if (editingName) {
@@ -378,14 +500,30 @@ export function mountFriendsPanel(
     }
 
     if (notice) panel.append(paragraph("friends-note friends-note--warn", notice));
+
+    if (editingName) {
+      window.requestAnimationFrame(() => {
+        panel.querySelector<HTMLInputElement>(".friends-input")?.focus();
+      });
+    }
   }
 
-  function onboardingView(): HTMLElement {
+  function summaryNoGroupView(): HTMLElement {
     const wrap = element("div", "friends-onboard");
     wrap.append(
       paragraph(
         "friends-hint",
-        "Elegí un nombre y compartí el código del grupo. Sin cuenta: tu identidad queda en este dispositivo."
+        "Creá un grupo desde el menú y compartí el código para comparar marcas con tus amigos."
+      )
+    );
+    return wrap;
+  }
+
+  function onboardingView(): HTMLElement {    const wrap = element("div", "friends-onboard");
+    wrap.append(
+      paragraph(
+        "friends-hint",
+        "Creá un grupo y compartí el código. Sin cuenta: tu identidad queda en este dispositivo."
       )
     );
 
@@ -446,10 +584,7 @@ export function mountFriendsPanel(
     );
     joinBtn.disabled = busy;
     const actions = element("div", "friends-actions");
-    actions.append(
-      joinBtn,
-      button("Usar otro código", "danger", handleLeave)
-    );
+    actions.append(joinBtn, button("Usar otro código", "danger", handleLeave));
     wrap.append(name, actions);
     return wrap;
   }
@@ -464,7 +599,6 @@ export function mountFriendsPanel(
       },
       onEnter: () => void handleRename(),
     });
-    name.querySelector("input")?.focus();
     const actions = element("div", "friends-actions");
     const save = button("Guardar", "primary", () => void handleRename());
     save.disabled = busy;
@@ -481,10 +615,9 @@ export function mountFriendsPanel(
 
   function loadingView(): HTMLElement {
     const wrap = element("div", "friends-loading");
-    for (let index = 0; index < 3; index += 1) {
+    for (let index = 0; index < 4; index += 1) {
       wrap.append(element("span", "friends-skeleton"));
     }
-    wrap.append(paragraph("friends-note", "Cargando ranking…"));
     return wrap;
   }
 
@@ -497,63 +630,77 @@ export function mountFriendsPanel(
       ),
       paragraph("friends-note", message)
     );
-    const retry = button("Reintentar", "ghost", () => refresh());
+    const retry = button("Reintentar", "link", () => refresh());
     const actions = element("div", "friends-actions");
-    actions.append(
-      retry,
-      button("Cambiar de grupo", "danger", handleLeave)
-    );
+    actions.append(retry, button("Cambiar de grupo", "danger", handleLeave));
     wrap.append(actions);
     return wrap;
   }
 
   function boardView(data: Board): HTMLElement {
     const wrap = element("div", "friends-board");
-    const visible = data.rows.slice(0, limit);
+    const table = element("div", "friends-table");
+    table.setAttribute("role", "table");
+    table.setAttribute("aria-label", "Ranking de amigos");
 
-    if (visible.length === 0) {
+    const head = element("div", "friends-thead");
+    head.setAttribute("role", "row");
+    const rankHead = element("span", "friends-th friends-th--rank");
+    rankHead.setAttribute("role", "columnheader");
+    rankHead.textContent = "#";
+    const nameHead = element("span", "friends-th friends-th--name");
+    nameHead.setAttribute("role", "columnheader");
+    nameHead.textContent = "Jugador";
+    const compact = variant === "rail";
+    head.append(
+      rankHead,
+      nameHead,
+      headerButton(compact ? "Pts" : "Puntos", "score"),
+      headerButton(trackingMode() ? "Tracking" : "Aciertos", "hits"),
+      headerButton(compact ? "Prec." : "Precisión", "accuracy"),
+      headerButton("Racha", "streak")
+    );
+    table.append(head);
+
+    const rows = sortedRows(data).slice(0, limit);
+    if (rows.length === 0) {
       wrap.append(
+        table,
         paragraph(
           "friends-note",
           "Todavía no hay marcas en este modo y duración."
         )
       );
     } else {
-      const list = element("ol", "friends-list");
-      visible.forEach((row, index) => {
-        list.append(rowView(row, index + 1));
-      });
-      wrap.append(list);
+      const body = element("div", "friends-tbody");
+      rows.forEach((row, index) => body.append(rowView(row, index + 1)));
+      table.append(body);
+      wrap.append(table);
     }
 
     const summary = element("p", "friends-note");
-    if (data.me) {
-      if (data.me.rank === 1) {
-        summary.textContent = `Sos el 1.º de ${data.total}.`;
-      } else {
-        const leader = data.rows[0];
-        const gap = leader ? leader.score - data.me.score : 0;
-        summary.textContent =
-          gap > 0
-            ? `Estás ${data.me.rank}.º de ${data.total} · ${format.format(gap)} pts del 1.º`
-            : `Estás ${data.me.rank}.º de ${data.total}.`;
-      }
+    if (data.rows.some((row) => row.me)) {
+      const place = data.me ? data.me.rank : null;
+      summary.textContent =
+        place === null
+          ? `Vos estás en la tabla de ${data.total}.`
+          : `Vos: ${place}.º de ${data.total}.`;
     } else {
       summary.textContent = "Jugá una ronda para entrar en la tabla.";
     }
 
-    const actions = element("div", "friends-actions");
-    const copy = button("Copiar invitación", "primary", () => void copyInvite());
+    const actions = element("div", "friends-actions friends-footer");
+    const copy = button("Copiar invitación", "link", () => void copyInvite());
     copy.dataset.role = "copy";
     actions.append(
       copy,
-      button("Cambiar nombre", "ghost", () => {
+      button("Nombre", "link", () => {
         draftName = getPlayerName() ?? "";
         editingName = true;
         notice = null;
         render();
       }),
-      button("Salir del grupo", "danger", handleLeave)
+      button("Salir", "danger", handleLeave)
     );
 
     wrap.append(summary, actions);
@@ -562,7 +709,24 @@ export function mountFriendsPanel(
 
   /* --------------------------------------------------------------- boot */
 
+  const handle: FriendsPanelHandle = {
+    update(nextMode: string, nextDuration: number, submit?: HudSnapshot): void {
+      mode = nextMode;
+      duration = nextDuration;
+      if (!getGroupCode() || !getPlayerName()) {
+        board = null;
+        error = null;
+        loading = false;
+        render();
+        return;
+      }
+      refresh(submit);
+    },
+  };
+
   if (options.submit) refresh(options.submit);
   else if (getGroupCode() && getPlayerName()) refresh();
   else render();
+
+  return handle;
 }

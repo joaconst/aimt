@@ -3,7 +3,7 @@ import { MODE_LABELS } from "./labels";
 import type { HudSnapshot } from "./types";
 import type { AimEngine } from "./wasm/aim_engine";
 
-/** Wires the Ejercicios / Amigos / Mira / Ajustes tabs and selects one panel. */
+/** Wires the Ejercicios / Mira / Ajustes tabs and selects one panel. */
 export function setupMenuTabs(
   initialTab = "modes",
   onSelect?: (target: string) => void
@@ -13,7 +13,6 @@ export function setupMenuTabs(
   );
   const tabPanels: Record<string, HTMLElement> = {
     modes: byId<HTMLElement>("tab-modes"),
-    friends: byId<HTMLElement>("tab-friends"),
     crosshair: byId<HTMLElement>("tab-crosshair"),
     settings: byId<HTMLElement>("tab-settings"),
   };

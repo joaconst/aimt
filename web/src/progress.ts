@@ -10,7 +10,7 @@ const pct = (value: number): string => `${value.toFixed(1)}%`;
 const dateFmt = new Intl.DateTimeFormat("es-AR", { day: "2-digit", month: "2-digit" });
 const timeFmt = new Intl.DateTimeFormat("es-AR", { hour: "2-digit", minute: "2-digit" });
 
-/** One selectable series of the progress chart. */
+/** One selectable series of the progress strip. */
 interface ProgressMetric {
   id: string;
   label: string;
@@ -26,14 +26,14 @@ interface ChartPoint {
 }
 
 export interface ProgressPanelOptions {
-  /** Chart height in CSS pixels. Defaults to 148. */
+  /** Chart height in CSS pixels. Defaults to 64. */
   height?: number;
   /** `summary` tweaks the panel to sit inside the post-round modal. */
   variant?: "menu" | "summary";
 }
 
 export interface ProgressPanel {
-  /** Loads the mode history for a round length and paints the chart. */
+  /** Loads the mode history for a round length and paints the strip. */
   render(mode: string, duration?: number): void;
 }
 
@@ -84,17 +84,16 @@ function svgEl<K extends keyof SVGElementTagNameMap>(
   return node;
 }
 
-let gradientSeq = 0;
-
 /**
- * Builds the progress chart inside `host`: metric tabs on top and a responsive
- * SVG line chart with hover readout. The chart is redrawn when its width changes.
+ * Builds the progress strip inside `host`: a thin ink line, a signal-coloured
+ * last point and a dashed record. No grid, no fill, no glow. The strip is
+ * redrawn when its width changes.
  */
 export function createProgressPanel(
   host: HTMLElement,
   options: ProgressPanelOptions = {}
 ): ProgressPanel {
-  const height = options.height ?? 148;
+  const height = options.height ?? 64;
 
   host.classList.add("progress-panel");
   if (options.variant === "summary") host.classList.add("progress-panel--summary");
@@ -129,7 +128,9 @@ export function createProgressPanel(
     }
 
     if (points.length === 0) {
-      metaEl.textContent = entries.length ? "Sin datos de esta métrica" : "Sin sesiones todavía";
+      metaEl.textContent = entries.length
+        ? "Sin datos de esta métrica"
+        : "Sin sesiones todavía";
       const empty = document.createElement("p");
       empty.className = "progress-empty";
       empty.textContent = entries.length
@@ -144,11 +145,16 @@ export function createProgressPanel(
         metric.lowerIsBetter ? Math.min(acc, point.value) : Math.max(acc, point.value),
       points[0].value
     );
-    metaEl.textContent = `${entries.length} ${entries.length === 1 ? "sesión" : "sesiones"} · Mejor ${metric.format(best)}`;
+    metaEl.textContent = `${entries.length} ${
+      entries.length === 1 ? "sesión" : "sesiones"
+    } · récord ${metric.format(best)}`;
 
     const width = Math.max(220, Math.round(chartEl.clientWidth || 320));
     lastWidth = chartEl.clientWidth;
-    chartEl.replaceChildren(buildChart(points, metric, width, height, best));
+    // A single session has nothing to plot, so the strip collapses instead of
+    // leaving a tall empty box.
+    const drawHeight = points.length === 1 ? 46 : height;
+    chartEl.replaceChildren(buildChart(points, metric, width, drawHeight, best));
   }
 
   function buildChart(
@@ -158,7 +164,7 @@ export function createProgressPanel(
     chartHeight: number,
     best: number
   ): DocumentFragment {
-    const pad = { top: 14, right: 12, bottom: 20, left: 38 };
+    const pad = { top: 8, right: 44, bottom: 15, left: 4 };
     const plotW = width - pad.left - pad.right;
     const plotH = chartHeight - pad.top - pad.bottom;
 
@@ -172,7 +178,7 @@ export function createProgressPanel(
       lo -= span;
       hi += span;
     } else {
-      const span = (hi - lo) * 0.14;
+      const span = (hi - lo) * 0.16;
       lo -= span;
       hi += span;
     }
@@ -188,83 +194,76 @@ export function createProgressPanel(
       viewBox: `0 0 ${width} ${chartHeight}`,
       class: "progress-svg",
       role: "img",
-      "aria-label": `Progreso de ${metric.label}: ${points.length} sesiones. Mejor ${metric.format(best)}.`,
+      "aria-label": `Progreso de ${metric.label}: ${points.length} sesiones. Récord ${metric.format(best)}.`,
     });
 
-    // Horizontal guides + value labels.
-    const ticks =
-      dataHi === dataLo ? [dataLo] : [dataHi, (dataHi + dataLo) / 2, dataLo];
-    for (const tick of ticks) {
-      const tickY = y(tick);
+    // Dashed record line, no other guides. A single session is the record, so
+    // the line would just sit on top of its own dot.
+    if (points.length > 1) {
+      const recordY = y(best);
       svg.append(
         svgEl("line", {
           x1: pad.left,
-          y1: tickY,
+          y1: recordY,
           x2: width - pad.right,
-          y2: tickY,
-          class: "progress-grid",
+          y2: recordY,
+          class: "progress-record",
         })
       );
-      const label = svgEl("text", {
-        x: pad.left - 6,
-        y: tickY + 3,
-        "text-anchor": "end",
-        class: "progress-axis",
+      const recordLabel = svgEl("text", {
+        x: width - pad.right + 6,
+        y: recordY + 3,
+        class: "progress-record-label",
       });
-      label.textContent = metric.format(tick);
-      svg.append(label);
+      recordLabel.textContent = "récord";
+      svg.append(recordLabel);
     }
 
-    // Area + line.
-    const lineD = points
-      .map((point, index) => `${index === 0 ? "M" : "L"}${x(index)},${y(point.value)}`)
-      .join(" ");
-
+    // Thin ink line, or a short tick when there is only one session.
     if (points.length > 1) {
-      const gradientId = `progress-fill-${++gradientSeq}`;
-      const defs = svgEl("defs");
-      const gradient = svgEl("linearGradient", {
-        id: gradientId,
-        x1: 0,
-        y1: 0,
-        x2: 0,
-        y2: 1,
-      });
-      gradient.append(
-        svgEl("stop", { offset: "0%", "stop-color": "#2dd4bf", "stop-opacity": 0.26 }),
-        svgEl("stop", { offset: "100%", "stop-color": "#2dd4bf", "stop-opacity": 0.01 })
-      );
-      defs.append(gradient);
-      svg.append(defs);
-
-      const areaD =
-        `M${x(0)},${baseY} ` +
-        points.map((point, index) => `L${x(index)},${y(point.value)}`).join(" ") +
-        ` L${x(points.length - 1)},${baseY} Z`;
-      svg.append(svgEl("path", { d: areaD, fill: `url(#${gradientId})`, class: "progress-area" }));
+      const lineD = points
+        .map((point, index) => `${index === 0 ? "M" : "L"}${x(index)},${y(point.value)}`)
+        .join(" ");
       svg.append(svgEl("path", { d: lineD, class: "progress-line" }));
+    } else {
+      const only = points[0];
+      const cx = x(0);
+      const cy = y(only.value);
+      svg.append(
+        svgEl("line", {
+          x1: Math.max(pad.left, cx - 24),
+          y1: cy,
+          x2: Math.min(width - pad.right, cx + 24),
+          y2: cy,
+          class: "progress-line",
+        })
+      );
     }
 
-    // Session dots, with a halo on the latest one.
+    // Session dots; the latest one is the only accent.
     points.forEach((point, index) => {
       if (index === points.length - 1) return;
       svg.append(
-        svgEl("circle", { cx: x(index), cy: y(point.value), r: 2.3, class: "progress-dot" })
+        svgEl("circle", {
+          cx: x(index),
+          cy: y(point.value),
+          r: 1.4,
+          class: "progress-dot",
+        })
       );
     });
     const last = points[points.length - 1];
     const lastX = x(points.length - 1);
     const lastY = y(last.value);
-    svg.append(svgEl("circle", { cx: lastX, cy: lastY, r: 8, class: "progress-halo" }));
     svg.append(
-      svgEl("circle", { cx: lastX, cy: lastY, r: 3.6, class: "progress-dot progress-dot--last" })
+      svgEl("circle", { cx: lastX, cy: lastY, r: 3, class: "progress-dot--last" })
     );
 
-    // X axis dates: first and last session.
+    // X axis: first and last session.
     const axisLabel = (text: string, xPos: number, anchor: "start" | "middle" | "end"): void => {
       const label = svgEl("text", {
         x: xPos,
-        y: chartHeight - 5,
+        y: chartHeight - 3,
         "text-anchor": anchor,
         class: "progress-axis",
       });
@@ -290,7 +289,7 @@ export function createProgressPanel(
     const focus = svgEl("circle", {
       cx: lastX,
       cy: lastY,
-      r: 4,
+      r: 3.4,
       class: "progress-focus",
       visibility: "hidden",
     });

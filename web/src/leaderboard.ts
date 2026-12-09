@@ -19,6 +19,15 @@ const REQUEST_TIMEOUT_MS = 4500;
 export interface BoardRow {
   name: string;
   score: number;
+  /** Hits, or null when the player has no record for this metric yet. */
+  hits: number | null;
+  shots: number;
+  /** Best accuracy, or null until the player has a sample big enough. */
+  accuracy: number | null;
+  /** Best streak, or null for legacy rows. */
+  streak: number | null;
+  /** Time-on-target percentage for tracking modes. */
+  tracking: number | null;
   /** True for the requesting player, so the UI can highlight the row. */
   me: boolean;
 }
@@ -258,6 +267,8 @@ export async function submitResult(
     accuracy: hud.accuracy_pct,
     hits: Math.round(hud.hits),
     shots: Math.round(hud.shots),
+    best_streak: Math.round(hud.best_streak),
+    tracking_pct: hud.tracking_pct,
   });
   return data;
 }
