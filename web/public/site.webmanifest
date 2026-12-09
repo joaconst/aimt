@@ -1,7 +1,7 @@
 {
   "name": "AIMT — Aim Trainer Web",
   "short_name": "AIMT",
-  "description": "Entrenador de aim en el navegador: 16 modos, sensibilidad y FOV 1:1 con Valorant, ranking de amigos y arena WebGL2 de baja latencia.",
+  "description": "Entrenador de aim en el navegador: 16 modos de precisión, tracking y movimiento, sensibilidad ajustable, ranking de amigos y arena WebGL2.",
   "lang": "es",
   "dir": "ltr",
   "start_url": "/",
