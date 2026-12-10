@@ -2,7 +2,7 @@ import { extraValue, hitsValue } from "./session-stats";
 import { sessionKey } from "./storage";
 import type { HudSnapshot } from "./types";
 
-const STORAGE_HISTORY = "aimt_history";
+export const HISTORY_KEY = "aimt_history";
 
 /** Sessions kept per mode; older entries are dropped. */
 export const HISTORY_LIMIT = 40;
@@ -35,7 +35,7 @@ function isEntry(value: unknown): value is HistoryEntry {
 
 function readStore(): HistoryStore {
   try {
-    const raw = JSON.parse(localStorage.getItem(STORAGE_HISTORY) || "{}");
+    const raw = JSON.parse(localStorage.getItem(HISTORY_KEY) || "{}");
     if (!raw || typeof raw !== "object") return {};
     const store: HistoryStore = {};
     for (const [mode, entries] of Object.entries(raw as Record<string, unknown>)) {
@@ -63,7 +63,7 @@ export function recordHistory(mode: string, stats: Omit<HistoryEntry, "t">): His
   entries.push({ ...stats, t: Date.now() });
   store[mode] = entries.slice(-HISTORY_LIMIT);
   try {
-    localStorage.setItem(STORAGE_HISTORY, JSON.stringify(store));
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(store));
   } catch {
     // Private mode or quota: history is a nice-to-have, never block the round.
   }

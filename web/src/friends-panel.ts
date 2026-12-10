@@ -1,13 +1,16 @@
+import { HISTORY_KEY } from "./history";
 import {
   createGroup,
   fetchBoard,
   getGroupCode,
   getPlayerName,
+  GROUP_KEY,
   inviteLink,
   isValidName,
   joinGroup,
   leaveGroup,
   normalizeCode,
+  PLAYER_NAME_KEY,
   renamePlayer,
   submitResult,
   type Board,
@@ -34,6 +37,10 @@ type SortKey = "score" | "hits" | "accuracy" | "streak";
 
 const NAME_MAX = 16;
 const scoreFmt = new Intl.NumberFormat("es-AR");
+/** Minimum gap between automatic refreshes (no polling, only on events). */
+const AUTO_REFRESH_MIN_MS = 10_000;
+/** Coalesces the focus + visibilitychange pair fired when a tab returns. */
+const AUTO_REFRESH_DEBOUNCE_MS = 400;
 
 function pct(value: number | null): string {
   return value === null || !Number.isFinite(value) ? "—" : `${value.toFixed(1)}%`;
@@ -150,6 +157,11 @@ export function mountFriendsPanel(
   let sortDir: -1 | 1 = -1;
   /** Discards the result of a request that a newer one replaced. */
   let requestId = 0;
+  /** Fetches in flight, so automatic refreshes never stack. */
+  let pending = 0;
+  /** Last successful board load; throttles focus-driven refreshes. */
+  let lastLoadedAt = 0;
+  let autoTimer: number | null = null;
 
   let draftName = getPlayerName() ?? "";
   let draftCode = "";
@@ -189,37 +201,94 @@ export function mountFriendsPanel(
     notice = null;
     loading = cached === null;
     const current = (requestId += 1);
+    pending += 1;
     render();
 
     void (async () => {
-      if (submit) {
-        try {
-          await submitResult(submit);
-        } catch (failure) {
-          if (current === requestId) {
-            notice = `No se pudo enviar tu marca. ${messageOf(failure)}`;
+      try {
+        if (submit) {
+          try {
+            await submitResult(submit);
+          } catch (failure) {
+            if (current === requestId) {
+              notice = `No se pudo enviar tu marca. ${messageOf(failure)}`;
+            }
           }
         }
-      }
-      try {
-        const next = await fetchBoard(fetchMode, Math.round(fetchDuration));
-        cache.set(key, next);
-        if (current !== requestId) return;
-        board = next;
-        loading = false;
-        error = null;
-        render();
-      } catch (failure) {
-        if (current !== requestId) return;
-        loading = false;
-        if (board) {
-          notice = `No se pudo actualizar. ${messageOf(failure)}`;
-        } else {
-          error = messageOf(failure);
+        try {
+          const next = await fetchBoard(fetchMode, Math.round(fetchDuration));
+          cache.set(key, next);
+          if (current !== requestId) return;
+          board = next;
+          loading = false;
+          error = null;
+          lastLoadedAt = Date.now();
+          render();
+        } catch (failure) {
+          if (current !== requestId) return;
+          loading = false;
+          if (board) {
+            notice = `No se pudo actualizar. ${messageOf(failure)}`;
+          } else {
+            error = messageOf(failure);
+          }
+          render();
         }
-        render();
+      } finally {
+        pending = Math.max(0, pending - 1);
       }
     })();
+  }
+
+  /* -------------------------------------------------------- auto refresh */
+
+  /**
+   * The board updates by events, never by polling: returning to the tab,
+   * switching modes, uploading a round or changing the group in another tab.
+   * A 10 s throttle keeps rapid alt-tabs from turning into request bursts.
+   */
+  function mayAutoRefresh(): boolean {
+    if (document.visibilityState !== "visible") return false;
+    // `getClientRects` also works for the fixed-position rail, unlike offsetParent.
+    if (panel.getClientRects().length === 0) return false;
+    if (!getGroupCode() || !getPlayerName()) return false;
+    return !busy && pending === 0;
+  }
+
+  function autoRefresh(): void {
+    if (!mayAutoRefresh()) return;
+    if (Date.now() - lastLoadedAt < AUTO_REFRESH_MIN_MS) return;
+    refresh();
+  }
+
+  function scheduleAutoRefresh(): void {
+    if (autoTimer !== null) window.clearTimeout(autoTimer);
+    autoTimer = window.setTimeout(() => {
+      autoTimer = null;
+      autoRefresh();
+    }, AUTO_REFRESH_DEBOUNCE_MS);
+  }
+
+  /** Other tabs changed the group, the name or uploaded a round. */
+  function handleStorage(event: StorageEvent): void {
+    const key = event.key;
+    if (key !== GROUP_KEY && key !== PLAYER_NAME_KEY && key !== HISTORY_KEY) {
+      return;
+    }
+    if (key === GROUP_KEY || key === PLAYER_NAME_KEY) {
+      requestId += 1;
+      cache.clear();
+      board = null;
+      error = null;
+      loading = false;
+      notice = null;
+      editingName = false;
+      draftName = getPlayerName() ?? "";
+      draftCode = "";
+    }
+    lastLoadedAt = 0;
+    if (getGroupCode() && getPlayerName()) refresh();
+    else render();
   }
 
   /* ------------------------------------------------------------- actions */
@@ -417,25 +486,42 @@ export function mountFriendsPanel(
     name.textContent = row.name;
     name.title = row.name;
 
-    const cell = (key: SortKey, text: string): HTMLSpanElement => {
+    const cell = (
+      key: SortKey,
+      text: string,
+      title?: string
+    ): HTMLSpanElement => {
       const node = element("span", "friends-cell");
       node.setAttribute("role", "cell");
       node.textContent = text;
       node.classList.toggle("is-sort", sortKey === key);
+      if (title) node.title = title;
       return node;
     };
+
+    /** Cells show the record run; tooltips keep the all-time per-metric best. */
+    const record = (label: string, value: string): string | undefined =>
+      value === "—" ? undefined : `Récord histórico de ${label}: ${value}`;
 
     const tracking = trackingMode();
     item.append(
       place,
       name,
-      cell("score", scoreFmt.format(row.score)),
+      cell("score", scoreFmt.format(row.score), "Puntos de la run récord"),
       cell(
         "hits",
-        tracking ? pct(row.tracking) : int(row.hits)
+        tracking ? pct(row.tracking) : int(row.hits),
+        record(
+          tracking ? "tracking" : "aciertos",
+          tracking ? pct(row.bestTracking) : int(row.bestHits)
+        )
       ),
-      cell("accuracy", tracking ? "—" : pct(row.accuracy)),
-      cell("streak", int(row.streak))
+      cell(
+        "accuracy",
+        tracking ? "—" : pct(row.accuracy),
+        tracking ? undefined : record("precisión", pct(row.bestAccuracy))
+      ),
+      cell("streak", int(row.streak), record("racha", int(row.bestStreak)))
     );
     return item;
   }
@@ -642,6 +728,9 @@ export function mountFriendsPanel(
     const table = element("div", "friends-table");
     table.setAttribute("role", "table");
     table.setAttribute("aria-label", "Ranking de amigos");
+    table.title =
+      "Cada fila muestra los datos de la run con el mejor puntaje. " +
+      "El récord histórico de cada métrica aparece al pasar el mouse por el número.";
 
     const head = element("div", "friends-thead");
     head.setAttribute("role", "row");
@@ -708,6 +797,16 @@ export function mountFriendsPanel(
   }
 
   /* --------------------------------------------------------------- boot */
+
+  // Only the persistent rail listens: the summary panel is re-mounted after
+  // every round, so global listeners there would pile up.
+  if (variant === "rail") {
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") scheduleAutoRefresh();
+    });
+    window.addEventListener("focus", scheduleAutoRefresh);
+    window.addEventListener("storage", handleStorage);
+  }
 
   const handle: FriendsPanelHandle = {
     update(nextMode: string, nextDuration: number, submit?: HudSnapshot): void {

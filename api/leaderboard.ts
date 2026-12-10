@@ -331,9 +331,11 @@ async function requireGroup(code: string): Promise<void> {
 /* --------------------------------------------------------------- Metrics */
 
 /**
- * One player's best values for a mode + duration. Each metric keeps its own
- * best: a great accuracy run and a great score run can come from different
- * rounds. Tracking modes use time-on-target instead of hits/accuracy.
+ * One player's values for a mode + duration. `score`/`hits`/`accuracy`/...
+ * are a snapshot of the run that owns the score record, so every column in the
+ * board comes from the same round. `best*` keeps the all-time maximum of each
+ * metric, which may come from other runs (shown as a tooltip). Tracking modes
+ * use time-on-target instead of hits/accuracy.
  */
 interface StoredStat {
   score: number;
@@ -342,6 +344,10 @@ interface StoredStat {
   accuracy: number | null;
   streak: number;
   tracking: number | null;
+  bestHits: number | null;
+  bestAccuracy: number | null;
+  bestStreak: number;
+  bestTracking: number | null;
   runs: number;
   updated: number;
 }
@@ -363,13 +369,23 @@ function parseStat(raw: unknown): StoredStat | null {
   const record = value as Record<string, unknown>;
   const score = finite(record.score);
   if (score === null) return null;
+  const hits = finite(record.hits);
+  const accuracy = finite(record.accuracy);
+  const streak = finite(record.streak) ?? 0;
+  const tracking = finite(record.tracking);
   return {
     score,
-    hits: finite(record.hits),
+    hits,
     shots: finite(record.shots) ?? 0,
-    accuracy: finite(record.accuracy),
-    streak: finite(record.streak) ?? 0,
-    tracking: finite(record.tracking),
+    accuracy,
+    streak,
+    tracking,
+    // Rows written before snapshots merged every metric: reuse them as the
+    // historical bests until the player sets a new score record.
+    bestHits: finite(record.bestHits) ?? hits,
+    bestAccuracy: finite(record.bestAccuracy) ?? accuracy,
+    bestStreak: finite(record.bestStreak) ?? streak,
+    bestTracking: finite(record.bestTracking) ?? tracking,
     runs: finite(record.runs) ?? 1,
     updated: finite(record.updated) ?? 0,
   };
@@ -397,33 +413,59 @@ function mergeStat(
     accuracy: null,
     streak: 0,
     tracking: null,
+    bestHits: null,
+    bestAccuracy: null,
+    bestStreak: 0,
+    bestTracking: null,
     runs: 0,
     updated: 0,
   };
 
-  let hits = current.hits;
-  let accuracy = current.accuracy;
-  let tracking = current.tracking;
+  // Historical maximum of each metric: still tracked separately for tooltips.
+  let bestHits = current.bestHits;
+  let bestAccuracy = current.bestAccuracy;
+  let bestTracking = current.bestTracking;
 
   if (trackingMode) {
-    hits = null;
-    accuracy = null;
-    tracking = Math.max(tracking ?? 0, input.tracking);
+    bestHits = null;
+    bestAccuracy = null;
+    bestTracking = Math.max(bestTracking ?? 0, input.tracking);
   } else {
-    hits = Math.max(hits ?? 0, input.hits);
+    bestHits = Math.max(bestHits ?? 0, input.hits);
     if (input.shots >= MIN_ACCURACY_SHOTS) {
-      accuracy = Math.max(accuracy ?? 0, input.accuracy);
+      bestAccuracy = Math.max(bestAccuracy ?? 0, input.accuracy);
     }
-    tracking = null;
+    bestTracking = null;
   }
 
+  // The visible row is the run that owns the score record, so every number
+  // belongs to the same round. Only a better score replaces it; the first
+  // finished round always seeds the snapshot, even when it scored zero.
+  const snapshot =
+    input.score > current.score || current.runs === 0
+      ? {
+          score: input.score,
+          hits: trackingMode ? null : input.hits,
+          shots: input.shots,
+          accuracy: trackingMode ? null : input.accuracy,
+          streak: input.streak,
+          tracking: trackingMode ? input.tracking : null,
+        }
+      : {
+          score: current.score,
+          hits: current.hits,
+          shots: current.shots,
+          accuracy: current.accuracy,
+          streak: current.streak,
+          tracking: current.tracking,
+        };
+
   return {
-    score: Math.max(current.score, input.score),
-    hits,
-    shots: Math.max(current.shots, input.shots),
-    accuracy,
-    streak: Math.max(current.streak, input.streak),
-    tracking,
+    ...snapshot,
+    bestHits,
+    bestAccuracy,
+    bestStreak: Math.max(current.bestStreak, input.streak),
+    bestTracking,
     runs: current.runs + 1,
     updated: Date.now(),
   };
@@ -464,12 +506,18 @@ function parseHash(raw: unknown): Record<string, string> {
 
 interface BoardRow {
   name: string;
+  /** Snapshot of the run that owns the score record. */
   score: number;
   hits: number | null;
   shots: number;
   accuracy: number | null;
   streak: number | null;
   tracking: number | null;
+  /** All-time best of each metric, possibly from different runs. */
+  bestHits: number | null;
+  bestAccuracy: number | null;
+  bestStreak: number | null;
+  bestTracking: number | null;
   me: boolean;
 }
 
@@ -517,6 +565,10 @@ async function handleBoard(req: ApiRequest, res: ApiResponse): Promise<void> {
       accuracy: stat.accuracy,
       streak: stat.streak,
       tracking: stat.tracking,
+      bestHits: stat.bestHits,
+      bestAccuracy: stat.bestAccuracy,
+      bestStreak: stat.bestStreak,
+      bestTracking: stat.bestTracking,
       me: playerId !== null && id === playerId,
     });
   }
@@ -541,6 +593,10 @@ async function handleBoard(req: ApiRequest, res: ApiResponse): Promise<void> {
         accuracy: null,
         streak: null,
         tracking: null,
+        bestHits: null,
+        bestAccuracy: null,
+        bestStreak: null,
+        bestTracking: null,
         me: playerId !== null && id === playerId,
       });
     }

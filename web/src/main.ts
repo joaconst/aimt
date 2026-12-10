@@ -196,6 +196,8 @@ async function bootstrap(): Promise<void> {
         if (summaryModal.classList.contains("hidden")) {
           menuOverlay.classList.remove("hidden");
           syncMenuState();
+          // Back from a paused round: refresh the rail now that it is visible.
+          friendsRail.update(currentMode, sessionDuration);
         }
       }
     },

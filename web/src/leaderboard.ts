@@ -11,6 +11,10 @@ const STORAGE_PLAYER_ID = "aimt_player_id";
 const STORAGE_PLAYER_NAME = "aimt_player_name";
 const STORAGE_GROUP = "aimt_group";
 
+/** Exported so other panels can react to identity changes across tabs. */
+export const PLAYER_NAME_KEY = STORAGE_PLAYER_NAME;
+export const GROUP_KEY = STORAGE_GROUP;
+
 const CODE_PATTERN = /^[A-HJ-NP-Z2-9]{8}$/;
 const NAME_MAX = 16;
 /** A slow API must never hold the round summary hostage. */
@@ -18,16 +22,21 @@ const REQUEST_TIMEOUT_MS = 4500;
 
 export interface BoardRow {
   name: string;
+  /** All visible metrics come from the run that owns the score record. */
   score: number;
-  /** Hits, or null when the player has no record for this metric yet. */
+  /** Hits of the score-record run, or null without a snapshot yet. */
   hits: number | null;
   shots: number;
-  /** Best accuracy, or null until the player has a sample big enough. */
   accuracy: number | null;
-  /** Best streak, or null for legacy rows. */
+  /** Streak of the score-record run, or null for legacy rows. */
   streak: number | null;
   /** Time-on-target percentage for tracking modes. */
   tracking: number | null;
+  /** All-time best of each metric, possibly from other runs (tooltips). */
+  bestHits: number | null;
+  bestAccuracy: number | null;
+  bestStreak: number | null;
+  bestTracking: number | null;
   /** True for the requesting player, so the UI can highlight the row. */
   me: boolean;
 }
