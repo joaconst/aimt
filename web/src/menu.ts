@@ -1,5 +1,5 @@
 import { byId } from "./dom";
-import { MODE_LABELS } from "./labels";
+import { isTrackingMode, MODE_LABELS } from "./labels";
 import type { HudSnapshot } from "./types";
 import type { AimEngine } from "./wasm/aim_engine";
 
@@ -43,6 +43,9 @@ export function createMenuSync(engine: AimEngine): () => void {
   const pauseTime = byId<HTMLElement>("pause-time");
   const pauseScore = byId<HTMLElement>("pause-score");
   const pauseAcc = byId<HTMLElement>("pause-acc");
+  const pauseHitsLabel = byId<HTMLElement>("pause-hits-label");
+  const pauseHits = byId<HTMLElement>("pause-hits");
+  const pauseStreak = byId<HTMLElement>("pause-streak");
   const playBtn = byId<HTMLButtonElement>("play-btn");
   const stageActionHint = byId<HTMLElement>("stage-action-hint");
 
@@ -56,6 +59,14 @@ export function createMenuSync(engine: AimEngine): () => void {
       pauseTime.textContent = `${hud.time_remaining.toFixed(1)}s`;
       pauseScore.textContent = String(hud.score);
       pauseAcc.textContent = `${hud.accuracy_pct.toFixed(0)}%`;
+      if (isTrackingMode(hud.mode)) {
+        pauseHitsLabel.textContent = "EN OBJETIVO";
+        pauseHits.textContent = `${hud.tracking_pct.toFixed(0)}%`;
+      } else {
+        pauseHitsLabel.textContent = "ACIERTOS";
+        pauseHits.textContent = `${hud.hits} / ${hud.shots}`;
+      }
+      pauseStreak.textContent = String(hud.streak);
     }
     playBtn.textContent = paused ? "Reanudar" : "Iniciar entrenamiento";
     stageActionHint.textContent = paused

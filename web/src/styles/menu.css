@@ -244,7 +244,9 @@
 .pause-metrics {
   display: flex;
   align-items: center;
-  gap: 18px;
+  justify-content: flex-end;
+  gap: 10px 18px;
+  flex-wrap: wrap;
 }
 
 .pause-metric {
@@ -575,6 +577,27 @@
 .btn-mini:hover {
   background: var(--m-surface);
   border-color: var(--m-ink);
+}
+
+.btn-mini--danger {
+  color: var(--m-accent);
+  border-color: var(--m-rule-strong);
+}
+
+.btn-mini--danger:hover {
+  border-color: var(--m-accent);
+}
+
+.progress-reset-status {
+  align-self: center;
+  font-size: 10.5px;
+  color: var(--m-muted);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.progress-reset-status.is-visible {
+  opacity: 1;
 }
 
 .ch-library {

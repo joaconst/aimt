@@ -56,6 +56,15 @@ export function loadHistory(mode: string): HistoryEntry[] {
   return readStore()[mode] ?? [];
 }
 
+/** Drops every stored progress session. */
+export function clearHistory(): void {
+  try {
+    localStorage.removeItem(HISTORY_KEY);
+  } catch {
+    // Private mode or quota: nothing to clear if storage is unavailable.
+  }
+}
+
 /** Appends a session to the mode history and returns the updated list. */
 export function recordHistory(mode: string, stats: Omit<HistoryEntry, "t">): HistoryEntry[] {
   const store = readStore();

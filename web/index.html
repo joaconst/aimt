@@ -171,6 +171,14 @@
                 <span class="pause-metric-label">Precisión</span>
                 <strong id="pause-acc">0%</strong>
               </div>
+              <div class="pause-metric">
+                <span id="pause-hits-label" class="pause-metric-label">Aciertos</span>
+                <strong id="pause-hits">0 / 0</strong>
+              </div>
+              <div class="pause-metric">
+                <span class="pause-metric-label">Racha</span>
+                <strong id="pause-streak">0</strong>
+              </div>
             </div>
           </section>
 
@@ -595,6 +603,28 @@
                   role="group"
                   aria-label="Color de los blancos"
                 ></div>
+              </section>
+
+              <section class="ch-group" aria-labelledby="progress-settings-title">
+                <h3 id="progress-settings-title" class="ch-group-title">Progreso</h3>
+                <p class="settings-hint">
+                  Borra tus récords, el historial del gráfico y las comparaciones con la
+                  sesión anterior. No afecta tu grupo, tu mira ni tus ajustes.
+                </p>
+                <div class="ch-toggles">
+                  <button
+                    id="progress-reset"
+                    class="btn-mini btn-mini--danger"
+                    type="button"
+                  >
+                    Borrar progreso
+                  </button>
+                  <span
+                    id="progress-reset-status"
+                    class="progress-reset-status"
+                    aria-live="polite"
+                  ></span>
+                </div>
               </section>
             </section>
           </div>

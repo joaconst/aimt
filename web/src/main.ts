@@ -8,17 +8,21 @@ import { refreshBestBadges } from "./badges";
 import { setupCrosshairEditor } from "./crosshair-panel";
 import { byId } from "./dom";
 import { mountFriendsPanel } from "./friends-panel";
+import { clearHistory } from "./history";
 import { createHudController } from "./hud";
 import { consumeInviteFromUrl } from "./leaderboard";
 import { CATEGORY_LABELS, MODE_META } from "./labels";
 import { createMenuSync, setupMenuTabs } from "./menu";
 import { createProgressPanel } from "./progress";
 import {
+  clearProgress,
   loadBests,
   loadCrosshair,
   loadDuration,
+  loadLastMode,
   loadSensitivity,
   saveDuration,
+  saveLastMode,
   saveSensitivity,
   sessionKey,
   type SessionDuration,
@@ -49,7 +53,7 @@ async function bootstrap(): Promise<void> {
   const clickShield = byId<HTMLElement>("click-shield");
 
   let sessionDuration: SessionDuration = loadDuration();
-  let currentMode = "aim_grid";
+  let currentMode = loadLastMode();
 
   consumeInviteFromUrl();
 
@@ -59,6 +63,11 @@ async function bootstrap(): Promise<void> {
   /* --------------------------------------------------------------- menu */
 
   const modeRows = Array.from(document.querySelectorAll<HTMLButtonElement>(".mode-row"));
+  for (const row of modeRows) {
+    const active = row.dataset.mode === currentMode;
+    row.classList.toggle("active", active);
+    row.setAttribute("aria-pressed", String(active));
+  }
   const playBtn = byId<HTMLButtonElement>("play-btn");
   const durationButtons = Array.from(
     document.querySelectorAll<HTMLButtonElement>(".duration-option")
@@ -114,6 +123,7 @@ async function bootstrap(): Promise<void> {
   function selectMode(mode: string): void {
     if (!mode || mode === currentMode) return;
     currentMode = mode;
+    saveLastMode(mode);
     for (const row of modeRows) {
       const active = row.dataset.mode === mode;
       row.classList.toggle("active", active);
@@ -240,6 +250,32 @@ async function bootstrap(): Promise<void> {
   setupCrosshairEditor(crosshair, initialCrosshair);
   setupAudioSettings(sound);
   setupTargetColor(engine);
+
+  /* -------------------------------------------------------- progress reset */
+
+  const progressResetBtn = byId<HTMLButtonElement>("progress-reset");
+  const progressResetStatus = byId<HTMLElement>("progress-reset-status");
+  let progressResetTimer: number | null = null;
+
+  progressResetBtn.addEventListener("click", () => {
+    const confirmed = window.confirm(
+      "¿Borrar todos los récords, el historial y el progreso local? No se puede deshacer."
+    );
+    if (!confirmed) return;
+    clearProgress();
+    clearHistory();
+    refreshBestBadges(sessionDuration);
+    updateHero();
+    modeProgress.render(currentMode, sessionDuration);
+    progressResetStatus.textContent = "Progreso borrado.";
+    progressResetStatus.classList.add("is-visible");
+    if (progressResetTimer !== null) window.clearTimeout(progressResetTimer);
+    progressResetTimer = window.setTimeout(() => {
+      progressResetTimer = null;
+      progressResetStatus.textContent = "";
+      progressResetStatus.classList.remove("is-visible");
+    }, 3200);
+  });
 
   playBtn.addEventListener("click", () => {
     if (isGuarded()) return;

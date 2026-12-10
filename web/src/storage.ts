@@ -1,3 +1,4 @@
+import { MODE_META } from "./labels";
 import { isSoundProfile, type SoundProfile } from "./sound-profiles";
 import {
   DEFAULT_CROSSHAIR,
@@ -12,6 +13,7 @@ const STORAGE_LAST = "aimt_last_sessions";
 const STORAGE_CH = "aimt_crosshair";
 const STORAGE_CH_LIBRARY = "aimt_crosshair_library";
 const STORAGE_DURATION = "aimt_session_duration";
+const STORAGE_MODE = "aimt_last_mode";
 const STORAGE_SOUND_PROFILE = "aimt_sound_profile";
 const STORAGE_VOLUME = "aimt_volume";
 const STORAGE_TARGET_COLOR = "aimt_target_color";
@@ -37,6 +39,25 @@ export function loadDuration(): SessionDuration {
 
 export function saveDuration(value: SessionDuration): void {
   localStorage.setItem(STORAGE_DURATION, String(value));
+}
+
+/** Last exercise selected in the menu; falls back to Gridshot. */
+export function loadLastMode(): string {
+  try {
+    const raw = localStorage.getItem(STORAGE_MODE);
+    return raw && Object.hasOwn(MODE_META, raw) ? raw : "aim_grid";
+  } catch {
+    return "aim_grid";
+  }
+}
+
+export function saveLastMode(mode: string): void {
+  if (!Object.hasOwn(MODE_META, mode)) return;
+  try {
+    localStorage.setItem(STORAGE_MODE, mode);
+  } catch {
+    // Private mode or quota: the menu still works, it just won't remember.
+  }
 }
 
 /** SFX personalities offered in the settings tab. */
@@ -125,6 +146,16 @@ export interface SessionStats {
   hits: number;
   /** Reaction ms / deadzone shots / best streak, depending on the mode. */
   extra: number | null;
+}
+
+/** Wipes the local records and the session baseline used for deltas. */
+export function clearProgress(): void {
+  try {
+    localStorage.removeItem(STORAGE_BESTS);
+    localStorage.removeItem(STORAGE_LAST);
+  } catch {
+    // Private mode or quota: nothing to clear if storage is unavailable.
+  }
 }
 
 export function loadLastSessions(): Record<string, SessionStats> {
