@@ -153,7 +153,7 @@ Los tests cubren la cámara 1:1 (360°, clamp de pitch, FOV vertical), raycast r
 | **Reflejos** | Un objetivo a la vez en posición aleatoria; TTL 0.75 s y bonus por reacción rápida | Reacción promedio (ms), precisión |
 | **Dynamic Click** | Un objetivo strafea, frena y se va; el click tiene que llegar dentro de la ventana activa. Si se va sin recibir el disparo, cuenta como fallo | Puntos, precisión, racha |
 | **Bounce** | Bots que rebotan con gravedad dentro de la arena; derribalos en el aire y cada impacto respawnea uno nuevo | Puntos, precisión, racha |
-| **Switching** | Cuatro bots en ocho slots fijos a una sola profundidad; solo el resaltado cuenta. El respawn evita el slot recién limpiado y el siguiente foco no cae en el bot nuevo | Puntos, precisión, racha |
+| **Switching** | Cuatro bots en ocho slots fijos a una sola profundidad; solo el resaltado cuenta. El respawn evita el slot recién limpiado y el siguiente foco no cae en el bot nuevo. Al cambiar el foco, un trazo tenue marca el camino desde el bot derribado hasta el nuevo durante 0,25 s | Puntos, precisión, racha |
 | **Tracking** | Objetivo móvil con cambios de dirección; mantener el clic sobre él | % de tiempo en objetivo, puntos |
 | **Reactive Track** | Seguimiento suave con esquives, reversiones y teletransportes cortos que rompen la lectura; reaccioná al cambio, no lo anticipes | % de tiempo en objetivo, puntos |
 | **A-D // Strafe** | Disparar en movimiento frenando con counter-strafe | % de tiros en deadzone, precisión |
@@ -200,7 +200,7 @@ aimt/
 │       │   ├── shooting.rs     # Disparos, impactos y scoring
 │       │   ├── tracking.rs     # Modo Tracking
 │       │   ├── reactive.rs     # Modo Reactive Track
-│       │   └── tests.rs        # Tests del motor (42)
+│       │   └── tests.rs        # Tests del motor (43)
 │       ├── renderer/           # Renderer WebGL2 (glow)
 │       │   ├── mod.rs          # Entrada y frame
 │       │   ├── shaders.rs      # Shaders GLSL

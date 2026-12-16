@@ -6,6 +6,7 @@ pub(super) struct MeshUniforms {
     pub(super) rim: Option<glow::UniformLocation>,
     pub(super) eye: Option<glow::UniformLocation>,
     pub(super) emissive: Option<glow::UniformLocation>,
+    pub(super) alpha: Option<glow::UniformLocation>,
     pub(super) fog_color: Option<glow::UniformLocation>,
     pub(super) fog_density: Option<glow::UniformLocation>,
     pub(super) grid_color: Option<glow::UniformLocation>,

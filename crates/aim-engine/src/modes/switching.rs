@@ -82,14 +82,16 @@ impl ExerciseState {
             self.push_switch_target(slot);
         }
         self.switch_recent_slots = [None, None];
-        self.refresh_switch_highlight(None);
+        let _ = self.refresh_switch_highlight(None);
     }
 
     /// Marks exactly one living target as the one that must be shot next.
     /// `avoid_slot` keeps the freshly respawned bot from stealing the focus.
-    pub(super) fn refresh_switch_highlight(&mut self, avoid_slot: Option<usize>) {
+    /// Returns the highlighted target's position so the caller can draw the
+    /// flick trace from the target that was just cleared.
+    pub(super) fn refresh_switch_highlight(&mut self, avoid_slot: Option<usize>) -> Option<Vec3> {
         if self.targets.is_empty() {
-            return;
+            return None;
         }
 
         let mut pool: Vec<usize> = self
@@ -107,5 +109,6 @@ impl ExerciseState {
         for (i, target) in self.targets.iter_mut().enumerate() {
             target.is_highlighted = i == idx;
         }
+        Some(self.targets[idx].pos)
     }
 }

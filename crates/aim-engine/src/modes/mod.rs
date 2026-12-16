@@ -106,6 +106,9 @@ const SWITCH_Z: f32 = -12.5;
 const SWITCH_SPAN_X: f32 = 6.6;
 const SWITCH_SPAN_Y: f32 = 1.4;
 const SWITCH_CENTER_Y: f32 = 2.0;
+/// How long the flick guide from the cleared target to the new highlight stays
+/// on screen. Short enough to read as a switch cue, not as a persistent laser.
+pub(crate) const SWITCH_TRACE_TTL: f32 = 0.25;
 
 /// Bounce: balls bouncing under gravity, clicked mid-flight.
 const BOUNCE_TARGETS: usize = 4;
@@ -285,6 +288,17 @@ pub struct ClearedTarget {
 /// immediate replacement, short enough to not distort later timer spawns.
 const CLEARED_GUARD: f32 = 0.75;
 
+/// Visual tracer left when the Switching focus jumps: it links the target that
+/// was just cleared with the one that became hittable. The renderer fades it
+/// out over `SWITCH_TRACE_TTL`.
+#[derive(Debug, Clone, Copy)]
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub(crate) struct SwitchTrace {
+    pub(crate) from: Vec3,
+    pub(crate) to: Vec3,
+    pub(crate) age: f32,
+}
+
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct FrameEvents {
     pub shot_fired: bool,
@@ -434,6 +448,8 @@ pub struct ExerciseState {
     /// Switching: the last two slots used by a respawn, so the replacement
     /// never repeats the spot that was just cleared (or the one before it).
     switch_recent_slots: [Option<usize>; 2],
+    /// Switching: transient flick guide after the focus moves.
+    pub(crate) switch_trace: Option<SwitchTrace>,
 }
 
 impl ExerciseState {
@@ -485,6 +501,7 @@ impl ExerciseState {
             reactive_dodge_t: 0.0,
             micro_center: Vec3::new(MICRO_CLUSTER_X, MICRO_CLUSTER_Y, MICRO_CLUSTER_Z),
             switch_recent_slots: [None, None],
+            switch_trace: None,
         };
         s.setup_mode(ExerciseMode::AimGrid, true);
         s
@@ -557,6 +574,7 @@ impl ExerciseState {
         self.reactive_dodge_t = 0.0;
         self.micro_center = Vec3::new(MICRO_CLUSTER_X, MICRO_CLUSTER_Y, MICRO_CLUSTER_Z);
         self.switch_recent_slots = [None, None];
+        self.switch_trace = None;
 
         self.build_arena_geometry();
         self.spawn_initial_targets();
@@ -607,6 +625,12 @@ impl ExerciseState {
         }
 
         self.clock += dt;
+        if let Some(trace) = &mut self.switch_trace {
+            trace.age += dt;
+            if trace.age >= SWITCH_TRACE_TTL {
+                self.switch_trace = None;
+            }
+        }
         if self.started {
             self.elapsed += dt;
             if self.elapsed >= self.duration {

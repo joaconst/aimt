@@ -14,6 +14,8 @@ pub(super) struct Material {
     pub(super) color: Vec3,
     pub(super) rim: f32,
     pub(super) emissive: f32,
+    /// 1.0 for every opaque mesh; the Switching trace lowers it to fade out.
+    pub(super) alpha: f32,
     pub(super) grid: Option<GridStyle>,
 }
 
@@ -23,6 +25,7 @@ impl Material {
             color,
             rim,
             emissive: 0.0,
+            alpha: 1.0,
             grid: None,
         }
     }
@@ -32,6 +35,7 @@ impl Material {
             color,
             rim: 0.0,
             emissive,
+            alpha: 1.0,
             grid: None,
         }
     }
@@ -41,8 +45,14 @@ impl Material {
             color,
             rim: 0.0,
             emissive: 0.0,
+            alpha: 1.0,
             grid: Some(grid),
         }
+    }
+
+    pub(super) fn with_alpha(mut self, alpha: f32) -> Self {
+        self.alpha = alpha.clamp(0.0, 1.0);
+        self
     }
 }
 

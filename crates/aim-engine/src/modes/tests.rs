@@ -1156,6 +1156,57 @@ fn switching_keeps_one_depth_and_never_respawns_on_the_cleared_slot() {
 }
 
 #[test]
+fn switching_trace_links_cleared_target_to_the_new_highlight_and_fades() {
+    let mut state = ExerciseState::new(313);
+    state.setup_mode(ExerciseMode::Switching, true);
+    state.start_session();
+
+    let physics = test_physics();
+    let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+
+    // A miss does not move the focus, so it must not leave a trace.
+    let non = (0..state.targets.len())
+        .find(|i| !state.targets[*i].is_highlighted)
+        .expect("there must be non-highlighted targets");
+    let miss_target = state.targets[non].clone();
+    let miss_aim = (miss_target.pos - eye).normalize();
+    let events = state.step(0.016, eye, miss_aim, &physics, true, true);
+    assert!(events.miss);
+    assert!(state.switch_trace.is_none());
+
+    // Clearing the highlighted bot leaves a trace from that position to the
+    // newly highlighted one.
+    let target = state
+        .targets
+        .iter()
+        .find(|target| target.is_highlighted)
+        .expect("one highlighted target")
+        .clone();
+    let from = target.pos;
+    let aim = (from - eye).normalize();
+    let events = state.step(0.016, eye, aim, &physics, true, true);
+    assert!(events.hit);
+
+    let trace = state.switch_trace.expect("a switch leaves a trace");
+    let to = state
+        .targets
+        .iter()
+        .find(|target| target.is_highlighted)
+        .expect("new highlighted target")
+        .pos;
+    assert!(trace.from.distance(from) < 1e-5);
+    assert!(trace.to.distance(to) < 1e-5);
+    assert!(trace.from.distance(trace.to) > 1e-4);
+
+    // The guide is short-lived: 0.1 s in it is still fading, past the TTL it
+    // is gone.
+    state.step(0.1, eye, Vec3::NEG_Z, &physics, false, false);
+    assert!(state.switch_trace.is_some());
+    state.step(0.2, eye, Vec3::NEG_Z, &physics, false, false);
+    assert!(state.switch_trace.is_none());
+}
+
+#[test]
 fn reactive_track_scores_and_changes_direction() {
     let mut state = ExerciseState::new(109);
     state.setup_mode(ExerciseMode::ReactiveTrack, true);

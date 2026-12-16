@@ -30,6 +30,7 @@ uniform vec3 u_color;
 uniform vec3 u_eye;
 uniform float u_rim;
 uniform float u_emissive;
+uniform float u_alpha;
 
 uniform vec3 u_fog_color;
 uniform float u_fog_density;
@@ -85,7 +86,7 @@ void main() {
     float fog = 1.0 - exp(-pow(dist * u_fog_density, 2.0));
     lit = mix(lit, u_fog_color, clamp(fog, 0.0, 1.0));
 
-    frag_color = vec4(lit, 1.0);
+    frag_color = vec4(lit, u_alpha);
 }
 "#;
 

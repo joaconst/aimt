@@ -1,9 +1,9 @@
-use glam::{Mat4, Vec2, Vec3};
+use glam::{Mat4, Quat, Vec2, Vec3};
 use glow::HasContext;
 use wasm_bindgen::JsCast;
 
 use crate::camera::ValorantCamera;
-use crate::modes::{ExerciseMode, ExerciseState, HOLD_WALL_INNER_X};
+use crate::modes::{ExerciseMode, ExerciseState, HOLD_WALL_INNER_X, SWITCH_TRACE_TTL};
 use crate::visuals::{target_highlight, target_tint};
 
 use materials::{rgb, GridStyle, Material};
@@ -55,6 +55,7 @@ impl GlRenderer {
                 rim: gl.get_uniform_location(mesh_prog, "u_rim"),
                 eye: gl.get_uniform_location(mesh_prog, "u_eye"),
                 emissive: gl.get_uniform_location(mesh_prog, "u_emissive"),
+                alpha: gl.get_uniform_location(mesh_prog, "u_alpha"),
                 fog_color: gl.get_uniform_location(mesh_prog, "u_fog_color"),
                 fog_density: gl.get_uniform_location(mesh_prog, "u_fog_density"),
                 grid_color: gl.get_uniform_location(mesh_prog, "u_grid_color"),
@@ -303,6 +304,29 @@ impl GlRenderer {
                 self.draw_sphere(vp, target.pos, target.radius, Material::solid(color, rim));
             }
 
+            // Switching: a short tracer from the bot that was just cleared to
+            // the new highlight, so the flick path reads at a glance. It fades
+            // out over `SWITCH_TRACE_TTL` and never becomes a persistent laser.
+            if state.mode == ExerciseMode::Switching {
+                if let Some(trace) = state.switch_trace {
+                    let progress = (trace.age / SWITCH_TRACE_TTL).clamp(0.0, 1.0);
+                    let alpha = 1.0 - progress;
+                    let color = target_highlight(state.target_color);
+                    gl.enable(glow::BLEND);
+                    gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+                    gl.depth_mask(false);
+                    self.draw_line(
+                        vp,
+                        trace.from,
+                        trace.to,
+                        0.035,
+                        Material::glow(color, 0.45).with_alpha(alpha),
+                    );
+                    gl.depth_mask(true);
+                    gl.disable(glow::BLEND);
+                }
+            }
+
             // Wall impact markers for missed shots (hits are audio-only).
             for imp in &state.impacts {
                 self.draw_sphere(
@@ -330,6 +354,24 @@ impl GlRenderer {
         self.draw_mesh(&self.sphere, vp, model, material);
     }
 
+    /// Draws a thin rod as a world-space line. The shared unit cube is scaled
+    /// to `thickness x length x thickness` and rotated so its local Y axis
+    /// points from `from` to `to`.
+    unsafe fn draw_line(&self, vp: Mat4, from: Vec3, to: Vec3, thickness: f32, material: Material) {
+        let delta = to - from;
+        let length = delta.length();
+        if length <= 1e-4 {
+            return;
+        }
+        let rotation = Quat::from_rotation_arc(Vec3::Y, delta / length);
+        let model = Mat4::from_scale_rotation_translation(
+            Vec3::new(thickness, length, thickness),
+            rotation,
+            (from + to) * 0.5,
+        );
+        self.draw_mesh(&self.cube, vp, model, material);
+    }
+
     unsafe fn draw_mesh(&self, mesh: &Mesh, vp: Mat4, model: Mat4, material: Material) {
         let gl = &self.gl;
         let mvp = vp * model;
@@ -348,6 +390,7 @@ impl GlRenderer {
         );
         gl.uniform_1_f32(self.mesh_uniforms.rim.as_ref(), material.rim);
         gl.uniform_1_f32(self.mesh_uniforms.emissive.as_ref(), material.emissive);
+        gl.uniform_1_f32(self.mesh_uniforms.alpha.as_ref(), material.alpha);
 
         let grid = material.grid.unwrap_or(GridStyle {
             color: Vec3::ZERO,
