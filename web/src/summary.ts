@@ -95,7 +95,7 @@ export function renderSummary(hud: HudSnapshot, menuDuration = hud.duration): vo
     ? `${hud.tracking_pct.toFixed(1)}%`
     : `${hud.hits} / ${hud.shots}`;
 
-  const isHold = hud.mode === "hold";
+  const isHold = hud.mode === "hold" || hud.mode === "peek_clear";
   sumPeekLine.classList.toggle("hidden", !isHold);
   if (isHold) {
     sumPeekLine.textContent = `Apariciones: ${hud.peeks} · Resueltas: ${hud.peek_wins} · Fallos: ${hud.peek_failures}`;

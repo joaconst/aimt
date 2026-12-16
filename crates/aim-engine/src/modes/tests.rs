@@ -1369,3 +1369,149 @@ fn target_color_is_clamped_and_survives_round_resets() {
         "repainting targets is a preference, not round progress"
     );
 }
+
+#[test]
+fn new_phase_one_modes_are_registered_and_require_movement() {
+    for (id, mode) in [
+        ("peek_clear", ExerciseMode::PeekClear),
+        ("stop_tap", ExerciseMode::StopTap),
+        ("strafe_track", ExerciseMode::StrafeTrack),
+    ] {
+        assert_eq!(ExerciseMode::from_str_id(id), mode);
+        assert_eq!(mode.as_str(), id);
+        assert!(mode.allows_movement(), "{id} must use A/D");
+        assert!(mode.forces_counter_strafe(), "{id} must enforce the brake");
+    }
+    assert!(ExerciseMode::StrafeTrack.is_tracking());
+    assert!(ExerciseMode::StrafeTrack.scores_only_while_moving());
+    assert!(ExerciseMode::PeekClear.is_duel());
+    assert!(!ExerciseMode::StopTap.is_duel());
+}
+
+#[test]
+fn peek_clear_hides_the_bot_from_center_and_opens_a_window_on_the_peek() {
+    let mut state = ExerciseState::new(211);
+    state.setup_mode(ExerciseMode::PeekClear, true);
+    state.start_session();
+    assert_eq!(state.targets.len(), 1);
+
+    let center = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+    let target = state.targets[0].clone();
+    assert!(
+        !has_line_of_sight(center, target.pos, &state.walls),
+        "the central cover must hide the bot from the spawn"
+    );
+
+    let side = if target.pos.x > 0.0 { 1.0 } else { -1.0 };
+    let eye = Vec3::new(side * 3.0, PLAYER_EYE_HEIGHT, 0.0);
+    assert!(has_line_of_sight(eye, target.pos, &state.walls));
+    let opposite = Vec3::new(-side * 3.0, PLAYER_EYE_HEIGHT, 0.0);
+    assert!(
+        !has_line_of_sight(opposite, target.pos, &state.walls),
+        "peeking the wrong side must not reveal the bot"
+    );
+
+    // First frame with LOS opens the reaction window.
+    let physics = test_physics();
+    let aim = (target.pos - eye).normalize();
+    let events = state.step(0.016, eye, aim, &physics, false, false);
+    assert!(!events.hit);
+    assert_eq!(state.peek_peeks, 1);
+    let hud = state.snapshot(&physics);
+    assert_eq!(hud.peek_state, "duel");
+    assert!(hud.duel_remaining > 0.0);
+    assert!(hud.duel_remaining <= hud.duel_window);
+    // Danger starts at zero the instant LOS opens and grows with the window.
+    let danger_at_open = state.duel_danger();
+    state.step(0.05, eye, aim, &physics, false, false);
+    assert!(state.duel_danger() > danger_at_open);
+
+    // The shot resolves the peek and queues the other side.
+    let events = state.step(0.016, eye, aim, &physics, true, true);
+    assert!(events.hit);
+    assert_eq!(state.peek_wins, 1);
+    assert!(state.targets.is_empty());
+    assert!(state.hold_cooldown > 0.0);
+}
+
+#[test]
+fn peek_clear_fails_the_peek_when_the_window_expires() {
+    let mut state = ExerciseState::new(223);
+    state.setup_mode(ExerciseMode::PeekClear, true);
+    state.start_session();
+    // Pretend the round is already live so the failure is scored.
+    state.started = true;
+
+    let physics = test_physics();
+    let target = state.targets[0].clone();
+    let side = target.pos.x.signum();
+    let eye = Vec3::new(side * 3.0, PLAYER_EYE_HEIGHT, 0.0);
+    let aim = (target.pos - eye).normalize();
+
+    state.step(0.016, eye, aim, &physics, false, false);
+    assert!(state.targets[0].visible_since.is_some());
+
+    let events = state.step(PEEK_WINDOW_BASE + 0.20, eye, aim, &physics, false, false);
+    assert!(events.miss);
+    assert_eq!(state.peek_failures, 1);
+    assert_eq!(state.peek_wins, 0);
+    assert!(state.targets.is_empty());
+}
+
+#[test]
+fn stop_tap_forces_counter_strafe_and_rewards_deadzone_hits() {
+    let mut state = ExerciseState::new(229);
+    // The setting is off, but the drill forces the brake anyway.
+    state.setup_mode(ExerciseMode::StopTap, false);
+    state.start_session();
+    assert!(state.counter_strafe_active());
+
+    let target = state.targets[0].clone();
+
+    // A shot taken while strafing is penalised with spread.
+    let mut moving = test_physics();
+    for _ in 0..20 {
+        moving.step(1.0 / 60.0, KEY_D, Vec3::NEG_Z, Vec3::X, false, &[]);
+    }
+    let aim = (target.pos - moving.position).normalize();
+    let events = state.step(0.001, moving.position, aim, &moving, true, true);
+    assert!(events.move_penalty);
+    assert!(!events.hit);
+
+    // Braking into the deadzone makes the same shot clean.
+    let still = test_physics();
+    let target = state.targets[0].clone();
+    let aim = (target.pos - still.position).normalize();
+    let events = state.step(0.001, still.position, aim, &still, true, true);
+    assert!(events.hit);
+    assert!(state.started);
+    assert!(state.reflex_cooldown > 0.0);
+}
+
+#[test]
+fn strafe_track_scores_only_while_the_player_moves() {
+    fn run(moving: bool) -> (i32, f32) {
+        let mut state = ExerciseState::new(233);
+        state.setup_mode(ExerciseMode::StrafeTrack, true);
+        state.start_session();
+        let mut physics = test_physics();
+        for _ in 0..60 {
+            if moving {
+                physics.step(1.0 / 60.0, KEY_D, Vec3::NEG_Z, Vec3::X, false, &[]);
+            }
+            let target = state.targets[0].pos;
+            let aim = (target - physics.position).normalize();
+            state.step(1.0 / 60.0, physics.position, aim, &physics, true, false);
+        }
+        let hud = state.snapshot(&physics);
+        (state.score, hud.tracking_pct)
+    }
+
+    let (moved_score, moved_pct) = run(true);
+    let (still_score, still_pct) = run(false);
+
+    assert!(moved_score > 0, "strafing must score");
+    assert_eq!(still_score, 0, "standing still must not score");
+    assert!(moved_pct > 80.0);
+    assert!(still_pct < 1.0);
+}

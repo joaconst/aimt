@@ -63,6 +63,18 @@ async function bootstrap(): Promise<void> {
   /* --------------------------------------------------------------- menu */
 
   const modeRows = Array.from(document.querySelectorAll<HTMLButtonElement>(".mode-row"));
+  // New modes are flagged once in `MODE_META.isNew`: the row gets a "+"
+  // superscript so they are easy to spot while testing and easy to remove.
+  for (const row of modeRows) {
+    const meta = MODE_META[row.dataset.mode ?? ""];
+    const name = row.querySelector<HTMLElement>(".mode-row-name");
+    if (!meta?.isNew || !name || name.querySelector(".mode-row-tag")) continue;
+    const tag = document.createElement("span");
+    tag.className = "mode-row-tag";
+    tag.textContent = "+";
+    tag.setAttribute("aria-label", "Modo nuevo");
+    name.append(tag);
+  }
   for (const row of modeRows) {
     const active = row.dataset.mode === currentMode;
     row.classList.toggle("active", active);
@@ -76,6 +88,7 @@ async function bootstrap(): Promise<void> {
 
   const heroCategory = byId<HTMLElement>("hero-category");
   const heroName = byId<HTMLElement>("hero-name");
+  const heroNew = byId<HTMLElement>("hero-new");
   const heroDesc = byId<HTMLElement>("hero-desc");
   const heroDuration = byId<HTMLElement>("hero-duration");
   const heroBest = byId<HTMLElement>("hero-best");
@@ -95,6 +108,7 @@ async function bootstrap(): Promise<void> {
     const meta = MODE_META[currentMode];
     heroCategory.textContent = meta ? CATEGORY_LABELS[meta.category] : "Entrenamiento";
     heroName.textContent = meta ? meta.label : currentMode;
+    heroNew.classList.toggle("hidden", !meta?.isNew);
     heroDesc.textContent = meta ? meta.description : "";
     heroDuration.textContent = String(sessionDuration);
     const best = loadBests()[sessionKey(currentMode, sessionDuration)];

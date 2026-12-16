@@ -74,10 +74,13 @@ const MODES = new Set([
   "bounce",
   "micro_cluster",
   "range",
+  "peek_clear",
+  "stop_tap",
+  "strafe_track",
 ]);
 
 /** Tracking modes score time on target, so hits/shot counts do not line up. */
-const TRACKING_MODES = new Set(["tracking", "reactive_track"]);
+const TRACKING_MODES = new Set(["tracking", "reactive_track", "strafe_track"]);
 
 const WRITES_PER_MINUTE = 30;
 const READS_PER_MINUTE = 120;

@@ -171,6 +171,46 @@ const HOLD_HIDE_MAX: f32 = 0.55;
 const HOLD_COOLDOWN_MIN: f32 = 0.08;
 const HOLD_COOLDOWN_MAX: f32 = 0.24;
 
+/// Peek & Clear: a central cover hides the bot from the spawn position. The
+/// player has to strafe out, clear the angle and then cross to the other side
+/// for the next one. The bot sits still at head height while the player peeks.
+const PEEK_COVER_HALF_WIDTH: f32 = 1.35;
+const PEEK_COVER_Z: f32 = -6.0;
+const PEEK_COVER_HEIGHT: f32 = 4.2;
+const PEEK_COVER_DEPTH: f32 = 0.6;
+/// Far enough past the cover that the swing is a real peek (~1.1 m from the
+/// center) without turning into a full lane run.
+const PEEK_TARGET_X: f32 = 1.5;
+const PEEK_TARGET_Z: f32 = -9.7;
+const PEEK_TARGET_RADIUS: f32 = 0.28;
+const PEEK_WINDOW_BASE: f32 = 0.90;
+const PEEK_WINDOW_MIN: f32 = 0.50;
+const PEEK_WINDOW_STEP: f32 = 0.02;
+const PEEK_WINDOW_JITTER: f32 = 0.05;
+const PEEK_COOLDOWN_MIN: f32 = 0.20;
+const PEEK_COOLDOWN_MAX: f32 = 0.38;
+
+/// Stop & Tap: one timed target at a time, A/D enabled and counter-strafe
+/// forced. The window is generous enough to strafe, brake and tap, but not to
+/// stand still waiting for a free shot.
+const STOP_TAP_TTL: f32 = 0.90;
+const STOP_TAP_RADIUS: f32 = 0.28;
+const STOP_TAP_COOLDOWN_MIN: f32 = 0.10;
+const STOP_TAP_COOLDOWN_MAX: f32 = 0.24;
+
+/// Strafe Track: tracking while the player strafes. Closer and a bit faster
+/// than regular Tracking; points only accrue while actually moving.
+const STRAFE_TRACK_Z: f32 = -8.5;
+const STRAFE_TRACK_Y: f32 = 1.75;
+const STRAFE_TRACK_RADIUS: f32 = 0.40;
+const STRAFE_TRACK_SPEED_MIN: f32 = 2.6;
+const STRAFE_TRACK_SPEED_MAX: f32 = 4.2;
+const STRAFE_TRACK_Y_MIN: f32 = 1.35;
+const STRAFE_TRACK_Y_MAX: f32 = 2.20;
+const STRAFE_TRACK_MAX_X: f32 = 4.0;
+/// Speed ratio above which Strafe Track counts the player as moving.
+pub const STRAFE_TRACK_MIN_RATIO: f32 = 0.22;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExerciseMode {
@@ -190,6 +230,9 @@ pub enum ExerciseMode {
     Bounce,
     MicroCluster,
     Range,
+    PeekClear,
+    StopTap,
+    StrafeTrack,
 }
 
 /// Phases of a single Angle Hold enemy: waiting behind cover, crossing the
@@ -219,6 +262,9 @@ impl ExerciseMode {
             "bounce" => Self::Bounce,
             "micro_cluster" => Self::MicroCluster,
             "range" => Self::Range,
+            "peek_clear" => Self::PeekClear,
+            "stop_tap" => Self::StopTap,
+            "strafe_track" => Self::StrafeTrack,
             _ => Self::AimGrid,
         }
     }
@@ -241,17 +287,43 @@ impl ExerciseMode {
             Self::Bounce => "bounce",
             Self::MicroCluster => "micro_cluster",
             Self::Range => "range",
+            Self::PeekClear => "peek_clear",
+            Self::StopTap => "stop_tap",
+            Self::StrafeTrack => "strafe_track",
         }
     }
 
     pub fn allows_movement(&self) -> bool {
-        matches!(self, Self::AdStrafe)
+        matches!(
+            self,
+            Self::AdStrafe | Self::PeekClear | Self::StopTap | Self::StrafeTrack
+        )
+    }
+
+    /// Modes where the counter-strafe penalty is part of the drill, so the
+    /// player cannot switch it off from the settings panel.
+    pub fn forces_counter_strafe(&self) -> bool {
+        matches!(self, Self::PeekClear | Self::StopTap | Self::StrafeTrack)
     }
 
     /// Modes scored by holding the crosshair on a moving target instead of
     /// removing targets with clicks.
     pub fn is_tracking(&self) -> bool {
-        matches!(self, Self::Tracking | Self::ReactiveTrack)
+        matches!(
+            self,
+            Self::Tracking | Self::ReactiveTrack | Self::StrafeTrack
+        )
+    }
+
+    /// Tracking modes that only score while the player is moving, so parking
+    /// the crosshair on the bot does not work.
+    pub fn scores_only_while_moving(&self) -> bool {
+        matches!(self, Self::StrafeTrack)
+    }
+
+    /// Modes built around a single exposed enemy with a live reaction window.
+    pub fn is_duel(&self) -> bool {
+        matches!(self, Self::Hold | Self::PeekClear)
     }
 }
 
@@ -599,7 +671,24 @@ impl ExerciseState {
                     Vec3::new(width, HOLD_WALL_HEIGHT, HOLD_WALL_DEPTH),
                 ));
             }
+        } else if self.mode == ExerciseMode::PeekClear {
+            // One central block: from the spawn the bot is fully hidden, so the
+            // only way to see it is to strafe out to the matching side.
+            self.walls.push(Aabb::from_center_size(
+                Vec3::new(0.0, PEEK_COVER_HEIGHT * 0.5, PEEK_COVER_Z),
+                Vec3::new(
+                    PEEK_COVER_HALF_WIDTH * 2.0,
+                    PEEK_COVER_HEIGHT,
+                    PEEK_COVER_DEPTH,
+                ),
+            ));
         }
+    }
+
+    /// True when the player's counter-strafe rule is active for the current
+    /// mode: either chosen in the settings or forced by the drill.
+    pub fn counter_strafe_active(&self) -> bool {
+        self.counter_strafe_enabled || self.mode.forces_counter_strafe()
     }
 
     /// Advances simulation, target AI, tracking/shooting hitscan, and session timer.
@@ -648,7 +737,7 @@ impl ExerciseState {
         }
 
         if self.mode.is_tracking() {
-            self.step_tracking(dt, eye, aim_dir, mouse_down, &mut events);
+            self.step_tracking(dt, eye, aim_dir, physics, mouse_down, &mut events);
         } else if mouse_just_pressed {
             self.handle_single_shot(eye, aim_dir, physics, &mut events);
         }
@@ -687,16 +776,12 @@ impl ExerciseState {
             100.0
         };
 
-        let hold_visible_since = if self.mode == ExerciseMode::Hold {
-            self.targets.first().and_then(|t| t.visible_since)
-        } else {
-            None
-        };
-        let hold_remaining = hold_visible_since
-            .map(|since| (self.hold_window - (self.clock - since)).max(0.0))
+        let duel = self.duel_window_state();
+        let duel_remaining = duel
+            .map(|(since, window)| (window - (self.clock - since)).max(0.0))
             .unwrap_or(0.0);
 
-        let peek_state = if self.mode == ExerciseMode::Hold && hold_visible_since.is_some() {
+        let peek_state = if duel.is_some() {
             "duel".to_string()
         } else {
             String::new()
@@ -720,9 +805,9 @@ impl ExerciseState {
             speed_ratio: physics.speed_ratio(),
             counter_strafe_accurate: physics.is_counter_strafe_accurate(),
             counter_strafe_pct,
-            counter_strafe_enabled: self.counter_strafe_enabled,
-            duel_remaining: hold_remaining,
-            duel_window: self.hold_window,
+            counter_strafe_enabled: self.counter_strafe_active(),
+            duel_remaining,
+            duel_window: duel.map(|(_, window)| window).unwrap_or(self.hold_window),
             peek_state,
             peeks: self.peek_peeks,
             peek_wins: self.peek_wins,
@@ -730,14 +815,23 @@ impl ExerciseState {
         }
     }
 
-    /// Angle Hold: 0.0 while the enemy is safe, 1.0 when its reaction window
-    /// is about to expire.
-    pub fn hold_danger(&self) -> f32 {
-        if self.mode == ExerciseMode::Hold {
-            if let Some(since) = self.targets.first().and_then(|t| t.visible_since) {
-                return ((self.clock - since) / self.hold_window.max(0.01)).clamp(0.0, 1.0);
-            }
+    /// The exposed enemy and the length of its reaction window, for the duel
+    /// HUD and the target tint. Shared by Angle Hold and Peek & Clear.
+    pub fn duel_window_state(&self) -> Option<(f32, f32)> {
+        if !self.mode.is_duel() {
+            return None;
         }
-        0.0
+        self.targets
+            .first()
+            .and_then(|t| t.visible_since)
+            .map(|since| (since, self.hold_window))
+    }
+
+    /// Duel modes: 0.0 while the enemy is safe, 1.0 when its reaction window
+    /// is about to expire.
+    pub fn duel_danger(&self) -> f32 {
+        self.duel_window_state()
+            .map(|(since, window)| ((self.clock - since) / window.max(0.01)).clamp(0.0, 1.0))
+            .unwrap_or(0.0)
     }
 }

@@ -302,6 +302,15 @@
   color: var(--m-ink);
 }
 
+.mode-hero-tag {
+  margin-left: 3px;
+  color: var(--m-accent);
+  font-size: 0.55em;
+  font-weight: 700;
+  line-height: 0;
+  vertical-align: super;
+}
+
 .mode-hero-desc {
   max-width: 48ch;
   font-size: 12px;
@@ -474,6 +483,11 @@
   color: var(--m-muted);
 }
 
+.sheet-note-new {
+  color: var(--m-accent);
+  font-weight: 700;
+}
+
 .mode-row {
   display: flex;
   align-items: baseline;
@@ -512,6 +526,19 @@
 
 .mode-row.active .mode-row-name {
   font-weight: 600;
+}
+
+.mode-row-tag {
+  margin-left: 3px;
+  color: var(--m-accent);
+  font-size: 0.85em;
+  font-weight: 700;
+  line-height: 0;
+  vertical-align: super;
+}
+
+.mode-row.active .mode-row-tag {
+  color: inherit;
 }
 
 .mode-row-best {

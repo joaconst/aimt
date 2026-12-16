@@ -1,6 +1,6 @@
 import type { CrosshairOverlay } from "./crosshair";
 import { byId } from "./dom";
-import { isTrackingMode } from "./labels";
+import { isTrackingMode, usesAdMovement } from "./labels";
 import type { HudSnapshot } from "./types";
 
 export interface HudController {
@@ -28,7 +28,12 @@ export function createHudController(crosshair: CrosshairOverlay): HudController 
       hudScore.textContent = String(hud.score);
       hudAcc.textContent = `${hud.accuracy_pct.toFixed(0)}%`;
 
-      if (hud.mode === "reflex" || hud.mode === "hold") {
+      if (
+        hud.mode === "reflex" ||
+        hud.mode === "hold" ||
+        hud.mode === "peek_clear" ||
+        hud.mode === "stop_tap"
+      ) {
         hudExtraLabel.textContent = "REACCIÓN";
         hudExtra.textContent =
           hud.avg_reaction_ms > 0 ? `${Math.round(hud.avg_reaction_ms)}ms` : "--";
@@ -40,20 +45,30 @@ export function createHudController(crosshair: CrosshairOverlay): HudController 
         hudExtra.textContent = String(hud.streak);
       }
 
-      const movementMode = hud.mode === "ad_strafe";
+      const movementMode = usesAdMovement(hud.mode);
       strafeHudEl.classList.toggle("hidden", !movementMode || !locked);
       if (movementMode) {
         const pct = Math.round(hud.speed_ratio * 100);
         strafeBarFill.style.width = `${pct}%`;
-        strafeBarFill.style.backgroundColor = hud.counter_strafe_accurate
-          ? "var(--ok)"
-          : "var(--accent)";
-        strafeStatus.textContent = hud.counter_strafe_accurate ? "PRECISO" : "MOVIMIENTO";
-        strafeStatus.className = `strafe-badge ${hud.counter_strafe_accurate ? "ok" : "warn"}`;
+        if (hud.mode === "strafe_track") {
+          // Points only count while moving, so the meter doubles as the drill
+          // indicator instead of a deadzone check.
+          const moving = hud.speed_ratio > 0.22;
+          strafeBarFill.style.backgroundColor = moving ? "var(--ok)" : "var(--accent)";
+          strafeStatus.textContent = moving ? "TRACKEANDO" : "QUIETO";
+          strafeStatus.className = `strafe-badge ${moving ? "ok" : "warn"}`;
+        } else {
+          strafeBarFill.style.backgroundColor = hud.counter_strafe_accurate
+            ? "var(--ok)"
+            : "var(--accent)";
+          strafeStatus.textContent = hud.counter_strafe_accurate ? "PRECISO" : "MOVIMIENTO";
+          strafeStatus.className = `strafe-badge ${
+            hud.counter_strafe_accurate ? "ok" : "warn"
+          }`;
+        }
       }
 
-      const isHold = hud.mode === "hold";
-      const duelVisible = isHold && hud.peek_state === "duel";
+      const duelVisible = hud.peek_state === "duel";
 
       peekHud.classList.toggle("hidden", !duelVisible || !locked);
       if (duelVisible) {

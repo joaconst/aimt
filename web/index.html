@@ -185,7 +185,7 @@
           <section class="mode-hero" aria-live="polite">
             <div class="mode-hero-lead">
               <span class="mode-hero-cat" id="hero-category">Precisión estática</span>
-              <h2 class="mode-hero-name" id="hero-name">Gridshot</h2>
+              <h2 class="mode-hero-name"><span id="hero-name">Gridshot</span><span class="mode-hero-tag hidden" id="hero-new" aria-label="Modo nuevo">+</span></h2>
               <p class="mode-hero-desc" id="hero-desc">
                 3 objetivos en cuadrícula. Velocidad y flicks.
               </p>
@@ -287,6 +287,10 @@
                         <span class="mode-row-name">Reactive Track</span>
                         <span class="mode-row-best" data-best="reactive_track">—</span>
                       </button>
+                      <button class="mode-row" type="button" data-mode="strafe_track" aria-pressed="false">
+                        <span class="mode-row-name">Strafe Track</span>
+                        <span class="mode-row-best" data-best="strafe_track">—</span>
+                      </button>
                     </div>
                   </section>
                 </div>
@@ -333,14 +337,22 @@
                         <span class="mode-row-name">Angle Hold</span>
                         <span class="mode-row-best" data-best="hold">—</span>
                       </button>
+                      <button class="mode-row" type="button" data-mode="peek_clear" aria-pressed="false">
+                        <span class="mode-row-name">Peek &amp; Clear</span>
+                        <span class="mode-row-best" data-best="peek_clear">—</span>
+                      </button>
+                      <button class="mode-row" type="button" data-mode="stop_tap" aria-pressed="false">
+                        <span class="mode-row-name">Stop &amp; Tap</span>
+                        <span class="mode-row-best" data-best="stop_tap">—</span>
+                      </button>
                     </div>
                   </section>
                 </div>
               </div>
 
               <p class="sheet-note">
-                Los récords se guardan por modo y duración. Cambiá entre 30s y 60s para ver
-                la otra tabla.
+                Los modos con <span class="sheet-note-new">+</span> son nuevos. Los récords se
+                guardan por modo y duración. Cambiá entre 30s y 60s para ver la otra tabla.
               </p>
             </section>
 

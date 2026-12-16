@@ -18,7 +18,7 @@ export interface StatDescriptor {
 
 /** The fourth stat shown for a mode: reaction, deadzone shots or best streak. */
 export function extraStat(mode: string): StatDescriptor {
-  if (mode === "reflex" || mode === "hold") {
+  if (mode === "reflex" || mode === "hold" || mode === "peek_clear") {
     return {
       label: "Reacción promedio",
       short: "Reacción",
@@ -26,7 +26,7 @@ export function extraStat(mode: string): StatDescriptor {
       lowerIsBetter: true,
     };
   }
-  if (mode === "ad_strafe") {
+  if (mode === "ad_strafe" || mode === "stop_tap") {
     return {
       label: "Tiros en Deadzone",
       short: "Deadzone",
@@ -44,10 +44,12 @@ export function extraStat(mode: string): StatDescriptor {
 
 /** Current value of the mode's fourth stat, or null when it was not measured. */
 export function extraValue(hud: HudSnapshot): number | null {
-  if (hud.mode === "reflex" || hud.mode === "hold") {
+  if (hud.mode === "reflex" || hud.mode === "hold" || hud.mode === "peek_clear") {
     return hud.avg_reaction_ms > 0 ? hud.avg_reaction_ms : null;
   }
-  if (hud.mode === "ad_strafe") return hud.counter_strafe_pct;
+  if (hud.mode === "ad_strafe" || hud.mode === "stop_tap") {
+    return hud.counter_strafe_pct;
+  }
   return hud.best_streak;
 }
 

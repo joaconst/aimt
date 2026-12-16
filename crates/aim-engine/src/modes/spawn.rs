@@ -84,6 +84,15 @@ impl ExerciseState {
             ExerciseMode::Range => {
                 self.begin_range();
             }
+            ExerciseMode::PeekClear => {
+                self.spawn_peek_clear_target();
+            }
+            ExerciseMode::StopTap => {
+                self.spawn_stop_tap_target();
+            }
+            ExerciseMode::StrafeTrack => {
+                self.spawn_strafe_track_target();
+            }
         }
     }
 
@@ -324,6 +333,16 @@ impl ExerciseState {
     }
 
     pub(super) fn spawn_reflex_target(&mut self) {
+        self.spawn_timed_target(REFLEX_RADIUS, REFLEX_TTL);
+    }
+
+    /// Stop & Tap shares the Reflex geometry: one random bot away from the
+    /// crosshair, but with its own window and size.
+    pub(super) fn spawn_stop_tap_target(&mut self) {
+        self.spawn_timed_target(STOP_TAP_RADIUS, STOP_TAP_TTL);
+    }
+
+    fn spawn_timed_target(&mut self, radius: f32, ttl: f32) {
         let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
         let min_center_cos = REFLEX_MIN_CENTER_DEG.to_radians().cos();
         let min_separation_cos = REFLEX_MIN_SEPARATION_DEG.to_radians().cos();
@@ -370,9 +389,9 @@ impl ExerciseState {
         self.targets.push(Target {
             pos,
             vel: Vec3::ZERO,
-            radius: REFLEX_RADIUS,
+            radius,
             age: 0.0,
-            ttl: Some(REFLEX_TTL),
+            ttl: Some(ttl),
             grid_slot: None,
             visible_since: Some(self.clock),
             is_highlighted: false,
@@ -445,6 +464,55 @@ impl ExerciseState {
             ttl: None,
             grid_slot: None,
             visible_since: None,
+            is_highlighted: false,
+        });
+    }
+
+    /// Peek & Clear: the next bot spawns on the opposite side of the central
+    /// cover. From the center it is invisible; the player must strafe out.
+    pub(super) fn spawn_peek_clear_target(&mut self) {
+        // First appearance is a coin flip; every respawn crosses to the other
+        // side so the drill always forces a new swing.
+        let right = if self.peek_peeks == 0 {
+            self.rng.next_f32() < 0.5
+        } else {
+            !self.hold_side_right
+        };
+        self.hold_side_right = right;
+        let sign = if right { 1.0 } else { -1.0 };
+
+        let window = (PEEK_WINDOW_BASE - self.peek_wins as f32 * PEEK_WINDOW_STEP)
+            .max(PEEK_WINDOW_MIN)
+            + self.rng.range(-PEEK_WINDOW_JITTER, PEEK_WINDOW_JITTER);
+        self.hold_window = window.max(PEEK_WINDOW_MIN);
+
+        self.targets.push(Target {
+            pos: Vec3::new(sign * PEEK_TARGET_X, PLAYER_EYE_HEIGHT, PEEK_TARGET_Z),
+            vel: Vec3::ZERO,
+            radius: PEEK_TARGET_RADIUS,
+            age: 0.0,
+            ttl: None,
+            grid_slot: None,
+            visible_since: None,
+            is_highlighted: false,
+        });
+    }
+
+    /// Strafe Track: a single close, fast bot that the player has to track
+    /// while strafing with A/D.
+    pub(super) fn spawn_strafe_track_target(&mut self) {
+        let dir = if self.rng.next_f32() < 0.5 { -1.0 } else { 1.0 };
+        let speed = self
+            .rng
+            .range(STRAFE_TRACK_SPEED_MIN, STRAFE_TRACK_SPEED_MAX);
+        self.targets.push(Target {
+            pos: Vec3::new(0.0, STRAFE_TRACK_Y, STRAFE_TRACK_Z),
+            vel: Vec3::new(dir * speed, self.rng.range(-0.5, 0.5), 0.0),
+            radius: STRAFE_TRACK_RADIUS,
+            age: 0.0,
+            ttl: None,
+            grid_slot: None,
+            visible_since: Some(self.clock),
             is_highlighted: false,
         });
     }

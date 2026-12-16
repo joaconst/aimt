@@ -5,45 +5,19 @@ impl ExerciseState {
         // Grow and Reflex hold a frozen field until the first hit: targets do
         // not age, grow, expire or respawn while the player is lining up the
         // opener, so the drill only starts once they actually connect.
-        if !self.started && matches!(self.mode, ExerciseMode::Grow | ExerciseMode::Reflex) {
+        if !self.started
+            && matches!(
+                self.mode,
+                ExerciseMode::Grow | ExerciseMode::Reflex | ExerciseMode::StopTap
+            )
+        {
             return;
         }
         match self.mode {
-            ExerciseMode::Tracking => {
-                self.tracking_dir_timer -= dt;
-                if self.tracking_dir_timer <= 0.0 {
-                    self.tracking_dir_timer = self.rng.range(0.45, 1.35);
-                    if let Some(t) = self.targets.first_mut() {
-                        let speed_x = self.rng.range(2.2, 4.6);
-                        let dir_x = if self.rng.next_f32() < 0.65 {
-                            -t.vel.x.signum()
-                        } else {
-                            t.vel.x.signum()
-                        };
-                        let dir_x = if dir_x == 0.0 { 1.0 } else { dir_x };
-                        t.vel.x = dir_x * speed_x;
-                        t.vel.y = self.rng.range(-0.9, 0.9);
-                    }
-                }
-                if let Some(t) = self.targets.first_mut() {
-                    t.pos += t.vel * dt;
-                    if t.pos.x > 4.6 {
-                        t.pos.x = 4.6;
-                        t.vel.x = -t.vel.x.abs();
-                    } else if t.pos.x < -4.6 {
-                        t.pos.x = -4.6;
-                        t.vel.x = t.vel.x.abs();
-                    }
-                    if t.pos.y > 2.85 {
-                        t.pos.y = 2.85;
-                        t.vel.y = -t.vel.y.abs();
-                    } else if t.pos.y < 1.1 {
-                        t.pos.y = 1.1;
-                        t.vel.y = t.vel.y.abs();
-                    }
-                }
+            ExerciseMode::Tracking | ExerciseMode::StrafeTrack => {
+                self.update_tracking_target(dt);
             }
-            ExerciseMode::Reflex => {
+            ExerciseMode::Reflex | ExerciseMode::StopTap => {
                 let mut expired = false;
                 for t in &mut self.targets {
                     t.age += dt;
@@ -62,11 +36,19 @@ impl ExerciseState {
                         self.score = (self.score - 50).max(0);
                         events.miss = true;
                     }
-                    self.reflex_cooldown = self.rng.range(REFLEX_COOLDOWN_MIN, REFLEX_COOLDOWN_MAX);
+                    self.reflex_cooldown = if self.mode == ExerciseMode::StopTap {
+                        self.rng.range(STOP_TAP_COOLDOWN_MIN, STOP_TAP_COOLDOWN_MAX)
+                    } else {
+                        self.rng.range(REFLEX_COOLDOWN_MIN, REFLEX_COOLDOWN_MAX)
+                    };
                 } else if self.targets.is_empty() {
                     self.reflex_cooldown -= dt;
                     if self.reflex_cooldown <= 0.0 {
-                        self.spawn_reflex_target();
+                        if self.mode == ExerciseMode::StopTap {
+                            self.spawn_stop_tap_target();
+                        } else {
+                            self.spawn_reflex_target();
+                        }
                     }
                 }
             }
@@ -171,6 +153,45 @@ impl ExerciseState {
                                 self.spawn_hold_target();
                             }
                         }
+                    }
+                }
+            }
+            ExerciseMode::PeekClear => {
+                let mut first_visible = false;
+                let mut expired = false;
+                if let Some(t) = self.targets.first_mut() {
+                    t.age += dt;
+                    if t.visible_since.is_none() && has_line_of_sight(eye, t.pos, &self.walls) {
+                        t.visible_since = Some(self.clock);
+                        first_visible = true;
+                    }
+                    if let Some(since) = t.visible_since {
+                        if self.clock - since >= self.hold_window {
+                            expired = true;
+                        }
+                    }
+                }
+
+                if first_visible {
+                    self.peek_peeks += 1;
+                }
+
+                if expired {
+                    // The player peeked but did not clear the angle in time.
+                    self.targets.clear();
+                    self.hold_cooldown = self.rng.range(PEEK_COOLDOWN_MIN, PEEK_COOLDOWN_MAX);
+                    if self.started {
+                        self.shots += 1;
+                        self.misses += 1;
+                        self.streak = 0;
+                        self.score = (self.score - 50).max(0);
+                        self.peek_failures += 1;
+                        events.miss = true;
+                    }
+                } else if self.targets.is_empty() {
+                    self.hold_cooldown -= dt;
+                    if self.hold_cooldown <= 0.0 {
+                        self.spawn_peek_clear_target();
                     }
                 }
             }

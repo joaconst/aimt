@@ -288,8 +288,8 @@ impl GlRenderer {
             // hue, never as a fixed accent that could clash with the choice.
             for target in &state.targets {
                 let base = state.target_color;
-                let color = if state.mode == ExerciseMode::Hold {
-                    target_tint(base, state.hold_danger())
+                let color = if state.mode.is_duel() {
+                    target_tint(base, state.duel_danger())
                 } else if target.is_highlighted {
                     target_highlight(base)
                 } else if let Some(ttl) = target.ttl {

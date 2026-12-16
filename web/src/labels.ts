@@ -11,6 +11,8 @@ export interface ModeMeta {
   label: string;
   category: ModeCategory;
   description: string;
+  /** Marks a fresh mode with a "+" in the menu and the hero. */
+  isNew?: boolean;
 }
 
 /** Single source for the menu sheet, the hero and the labels used elsewhere. */
@@ -80,6 +82,12 @@ export const MODE_META: Record<string, ModeMeta> = {
     category: "tracking",
     description: "Seguimiento continuo con cambios de dirección.",
   },
+  strafe_track: {
+    label: "Strafe Track",
+    category: "tracking",
+    description: "Trackeá mientras te movés; quieto no suma.",
+    isNew: true,
+  },
   reactive_track: {
     label: "Reactive Track",
     category: "tracking",
@@ -95,6 +103,18 @@ export const MODE_META: Record<string, ModeMeta> = {
     category: "movement",
     description: "Rendija angosta: dispará antes de que cruce.",
   },
+  peek_clear: {
+    label: "Peek & Clear",
+    category: "movement",
+    description: "Cobertura central: asomá, limpiá el ángulo y cruzá al otro lado.",
+    isNew: true,
+  },
+  stop_tap: {
+    label: "Stop & Tap",
+    category: "movement",
+    description: "Strafiá, frená con counter-strafe y dispará en deadzone.",
+    isNew: true,
+  },
 };
 
 /** Kept for the summary, HUD and older call sites. */
@@ -104,5 +124,15 @@ export const MODE_LABELS: Record<string, string> = Object.fromEntries(
 
 /** Modes scored by holding the crosshair on a target instead of clicking it. */
 export function isTrackingMode(mode: string): boolean {
-  return mode === "tracking" || mode === "reactive_track";
+  return mode === "tracking" || mode === "reactive_track" || mode === "strafe_track";
+}
+
+/** Modes played with A/D strafing and the counter-strafe meter. */
+export function usesAdMovement(mode: string): boolean {
+  return (
+    mode === "ad_strafe" ||
+    mode === "peek_clear" ||
+    mode === "stop_tap" ||
+    mode === "strafe_track"
+  );
 }

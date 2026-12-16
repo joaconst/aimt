@@ -9,7 +9,7 @@ El motor corre íntegramente en Rust (`wasm32-unknown-unknown`): cámara, físic
 - **Sensibilidad 1:1 Valorant**: `0.07°/count` por unidad de sensibilidad (5142.857 counts para un giro de 360°), con `cm/360 = 13062.86 / (DPI × sens)`.
 - **FOV Valorant**: 103° horizontal en 16:9 → 70.5328° vertical, constante para cualquier aspect ratio (Hor+).
 - **Raw input** con `requestPointerLock({ unadjustedMovement: true })`, `getCoalescedEvents()` y filtro del primer delta al bloquear.
-- **16 modos de entrenamiento** agrupados por categoría: precisión estática (Gridshot, Gridshot 3×3, Headhunter, Micro-Flick, Micro Cluster, Static Bots), clicking dinámico (Variety, Grow, Reflejos, Dynamic Click, Bounce, Switching), tracking (Tracking, Reactive Track) y movimiento/ángulos (A-D Strafe, Angle Hold).
+- **19 modos de entrenamiento** agrupados por categoría: precisión estática (Gridshot, Gridshot 3×3, Headhunter, Micro-Flick, Micro Cluster, Static Bots), clicking dinámico (Variety, Grow, Reflejos, Dynamic Click, Bounce, Switching), tracking (Tracking, Reactive Track, Strafe Track) y movimiento/ángulos (A-D Strafe, Angle Hold, Peek & Clear, Stop & Tap). Los modos marcados con `+` en el menú son nuevos.
 - **Duración configurable**: elegís 30 s o 60 s desde el header del menú. La preferencia queda guardada y cada duración mantiene sus propios récords, historial y gráfico de progreso. También se recuerda el último modo elegido.
 - **Cronómetro desde el primer impacto**: tiempo, puntos y precisión quedan en cero hasta acertar el primer objetivo. Los fallos previos dan feedback pero no cuentan; el timer de la ronda tampoco arranca.
 - **Counter-Strafe**: siempre activo; deadzone de precisión al 28% de la velocidad máxima, dispersión por movimiento y HUD de velocidad.
@@ -158,6 +158,9 @@ Los tests cubren la cámara 1:1 (360°, clamp de pitch, FOV vertical), raycast r
 | **Reactive Track** | Seguimiento suave con esquives, reversiones y teletransportes cortos que rompen la lectura; reaccioná al cambio, no lo anticipes | % de tiempo en objetivo, puntos |
 | **A-D // Strafe** | Disparar en movimiento frenando con counter-strafe | % de tiros en deadzone, precisión |
 | **Angle Hold // Hold** | Mantenés una rendija angosta (~70 px a 1080p): el enemigo espera oculto detrás de una de dos coberturas, entra desde un lado aleatorio sin aviso sonoro y cruza de lado a lado. Tenés 0.40 s (baja con cada acierto hasta 0.22 s) para dispararle antes de que llegue a la esquina opuesta; si completa el cruce, cuenta como fallo y resta puntos. Sin movimiento ni vidas; la duración la elegís en el menú | Reacción promedio (ms), apariciones, resueltas y fallos |
+| **Peek & Clear** `+` | Una cobertura central esconde al bot: desde el spawn no se ve. Strafeás con A/D para ganar línea de visión, limpiás el ángulo y el siguiente bot sale del lado opuesto para obligarte a cruzar. El primer frame visible abre una ventana de ~0.90 s (baja con cada acierto); si expira, cuenta como fallo | Reacción promedio (ms), apariciones, resueltas y fallos |
+| **Stop & Tap** `+` | Un objetivo cronometrado por vez en posiciones aleatorias, con A/D habilitado y counter-strafe forzado: el tiro limpio es el que llega dentro de la deadzone. Los aciertos frenados pagan más que los disparos en movimiento | Reacción promedio (ms), % de tiros en deadzone, precisión |
+| **Strafe Track** `+` | Trackeás un bot cercano y rápido (z = -8.5, radio 0.40) mientras strafeás con A/D. El score y el tiempo en objetivo solo cuentan mientras te movés: quedarte quieto con la mira encima no suma | % de tiempo en objetivo, puntos |
 
 ## Sensibilidad
 
@@ -200,7 +203,7 @@ aimt/
 │       │   ├── shooting.rs     # Disparos, impactos y scoring
 │       │   ├── tracking.rs     # Modo Tracking
 │       │   ├── reactive.rs     # Modo Reactive Track
-│       │   └── tests.rs        # Tests del motor (43)
+│       │   └── tests.rs        # Tests del motor (48)
 │       ├── renderer/           # Renderer WebGL2 (glow)
 │       │   ├── mod.rs          # Entrada y frame
 │       │   ├── shaders.rs      # Shaders GLSL

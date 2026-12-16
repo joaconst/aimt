@@ -12,7 +12,7 @@ impl ExerciseState {
 
         let accurate = physics.is_counter_strafe_accurate();
 
-        let enforce_strafe = self.mode.allows_movement() && self.counter_strafe_enabled;
+        let enforce_strafe = self.mode.allows_movement() && self.counter_strafe_active();
         let shot_dir = if enforce_strafe && !accurate {
             events.move_penalty = true;
             let spread = physics.movement_spread_rad(true);
@@ -74,11 +74,19 @@ impl ExerciseState {
                     let remaining = ((ttl - removed.age) / ttl).clamp(0.0, 1.0);
                     (50.0 + 150.0 * remaining).round() as i32
                 }
-                ExerciseMode::Hold => {
+                ExerciseMode::Hold | ExerciseMode::PeekClear => {
                     let window = self.hold_window.max(0.01);
                     let since = removed.visible_since.unwrap_or(self.clock);
                     let remaining = ((window - (self.clock - since)) / window).clamp(0.0, 1.0);
                     (100.0 + 120.0 * remaining).round() as i32
+                }
+                ExerciseMode::StopTap => {
+                    // The drill rewards the clean shot: stop first, then tap.
+                    if accurate {
+                        150
+                    } else {
+                        80
+                    }
                 }
                 ExerciseMode::Dynamic => {
                     let ttl = removed
@@ -169,6 +177,15 @@ impl ExerciseState {
                     }
                 }
                 ExerciseMode::ReactiveTrack => {}
+                ExerciseMode::PeekClear => {
+                    self.peek_wins += 1;
+                    self.hold_cooldown = self.rng.range(PEEK_COOLDOWN_MIN, PEEK_COOLDOWN_MAX);
+                }
+                ExerciseMode::StopTap => {
+                    self.reflex_cooldown =
+                        self.rng.range(STOP_TAP_COOLDOWN_MIN, STOP_TAP_COOLDOWN_MAX);
+                }
+                ExerciseMode::StrafeTrack => {}
             }
         } else {
             if self.started {
