@@ -9,7 +9,7 @@ El motor corre íntegramente en Rust (`wasm32-unknown-unknown`): cámara, físic
 - **Sensibilidad 1:1 Valorant**: `0.07°/count` por unidad de sensibilidad (5142.857 counts para un giro de 360°), con `cm/360 = 13062.86 / (DPI × sens)`.
 - **FOV Valorant**: 103° horizontal en 16:9 → 70.5328° vertical, constante para cualquier aspect ratio (Hor+).
 - **Raw input** con `requestPointerLock({ unadjustedMovement: true })`, `getCoalescedEvents()` y filtro del primer delta al bloquear.
-- **19 modos de entrenamiento** agrupados por categoría: precisión estática (Gridshot, Gridshot 3×3, Headhunter, Headhunter Mini, Micro-Flick, Micro Cluster, Static Bots), clicking dinámico (Variety, Grow, Reflejos, Dynamic Click, Bounce, Switching, Priority Switch), tracking (Tracking, Reactive Track, Strafe Track) y movimiento/ángulos (A-D Strafe, Angle Hold). Los modos marcados con `+` en el menú son nuevos.
+- **19 modos de entrenamiento** agrupados por categoría: precisión estática (Gridshot, Gridshot 3×3, Headhunter, Headhunter Mini, Micro-Flick, Micro Cluster, Static Bots), clicking dinámico (Variety, Grow, Reflejos, Dynamic Click, Bounce, Switching, Priority Switch), tracking (Tracking, Reactive Track, Strafe Track) y movimiento/ángulos (A-D Strafe, Angle Hold).
 - **Duración configurable**: elegís 30 s o 60 s desde el header del menú. La preferencia queda guardada y cada duración mantiene sus propios récords, historial y gráfico de progreso. También se recuerda el último modo elegido.
 - **Cronómetro desde el primer impacto**: tiempo, puntos y precisión quedan en cero hasta acertar el primer objetivo. Los fallos previos dan feedback pero no cuentan; el timer de la ronda tampoco arranca.
 - **Counter-Strafe**: siempre activo; deadzone de precisión al 28% de la velocidad máxima, dispersión por movimiento y HUD de velocidad.
@@ -145,7 +145,7 @@ Los tests cubren la cámara 1:1 (360°, clamp de pitch, FOV vertical), raycast r
 | **Aim // Gridshot** | 3 objetivos simultáneos en una cuadrícula 4×3, reaparecen sin repetir slot | Puntos, precisión, racha |
 | **Aim // Gridshot 3×3** | 3 objetivos simultáneos en un bloque 3×3 cercano y grande (9 slots, respawn en slot libre) | Puntos, precisión, racha |
 | **Aim // Headhunter** | 1 objetivo a la vez en horizontal, siempre a 1.65 m (altura de cabeza), sin repetir la misma posición | Puntos, precisión, racha |
-| **Headhunter Mini** `+` | Solo existe la cabeza (esfera chiquita de radio 0.17), sin cuerpo visible: apuntar debajo es un fallo común y el bot sigue vivo | Puntos, precisión, racha |
+| **Headhunter Mini** | Solo existe la cabeza (esfera chiquita de radio 0.17), sin cuerpo visible: apuntar debajo es un fallo común y el bot sigue vivo | Puntos, precisión, racha |
 | **Aim // Micro-Flick** | Objetivos chicos a mayor distancia | Puntos, precisión, racha |
 | **Micro Cluster** | Dos blancos diminutos en un cluster fijo; al derribar uno reaparece pegado al mismo punto para micro-ajustes | Puntos, precisión, racha |
 | **Static Bots** | Pared de 24 bots pequeños a distintas profundidades; limpiá la pared entera y la sesión termina al instante | Puntos, precisión, racha |
@@ -155,12 +155,12 @@ Los tests cubren la cámara 1:1 (360°, clamp de pitch, FOV vertical), raycast r
 | **Dynamic Click** | Un objetivo strafea, frena y se va; el click tiene que llegar dentro de la ventana activa. Si se va sin recibir el disparo, cuenta como fallo | Puntos, precisión, racha |
 | **Bounce** | Bots que rebotan con gravedad dentro de la arena; derribalos en el aire y cada impacto respawnea uno nuevo | Puntos, precisión, racha |
 | **Switching** | Cuatro bots en ocho slots fijos a una sola profundidad; solo el resaltado cuenta. El respawn evita el slot recién limpiado y el siguiente foco no cae en el bot nuevo. Al derribar el resaltado queda un canal visible desde el bot limpiado hasta el nuevo foco, con bordes de ±1,5° y línea central, que dura hasta el próximo impacto: seguirlo arma la línea guía % y salirse del canal cuesta 120 pts/s sin tope (piso 0), con el canal en rojo como aviso. El arranque del canal, pegado al bot recién limpiado, es zona neutra | Puntos, precisión, racha, línea guía % |
-| **Priority Switch** `+` | El layout de Switching con un reloj sobre el bot resaltado: ~1.10 s que bajan con cada foco resuelto. Si el tiempo expira, el bot escapa, cuenta como fallo, respawnea en otro slot y el foco pasa a otro bot. El reloj no corre hasta el primer acierto | Puntos, precisión, focos resueltos |
+| **Priority Switch** | El layout de Switching con un reloj sobre el bot resaltado: ~1.10 s que bajan con cada foco resuelto. Si el tiempo expira, el bot escapa, cuenta como fallo, respawnea en otro slot y el foco pasa a otro bot. El reloj no corre hasta el primer acierto | Puntos, precisión, focos resueltos |
 | **Tracking** | Objetivo móvil con cambios de dirección; mantener el clic sobre él | % de tiempo en objetivo, puntos |
 | **Reactive Track** | Seguimiento suave con esquives, reversiones y teletransportes cortos que rompen la lectura; reaccioná al cambio, no lo anticipes | % de tiempo en objetivo, puntos |
 | **A-D // Strafe** | Disparar en movimiento frenando con counter-strafe | % de tiros en deadzone, precisión |
 | **Angle Hold // Hold** | Mantenés una rendija angosta (~70 px a 1080p): el enemigo espera oculto detrás de una de dos coberturas, entra desde un lado aleatorio sin aviso sonoro y cruza de lado a lado. Tenés 0.40 s (baja con cada acierto hasta 0.22 s) para dispararle antes de que llegue a la esquina opuesta; si completa el cruce, cuenta como fallo y resta puntos. Sin movimiento ni vidas; la duración la elegís en el menú | Reacción promedio (ms), apariciones, resueltas y fallos |
-| **Strafe Track** `+` | Trackeás un bot cercano y rápido (z = -8.5, radio 0.40) mientras strafeás con A/D. El score y el tiempo en objetivo solo cuentan mientras te movés: quedarte quieto con la mira encima no suma | % de tiempo en objetivo, puntos |
+| **Strafe Track** | Trackeás un bot cercano y rápido (z = -8.5, radio 0.40) mientras strafeás con A/D. El score y el tiempo en objetivo solo cuentan mientras te movés: quedarte quieto con la mira encima no suma | % de tiempo en objetivo, puntos |
 
 ## Sensibilidad
 

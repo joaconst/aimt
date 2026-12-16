@@ -36,7 +36,6 @@ export const MODE_META: Record<string, ModeMeta> = {
     label: "Headhunter Mini",
     category: "static",
     description: "Solo la cabeza: un bot chiquito, sin cuerpo.",
-    isNew: true,
   },
   aim_micro: {
     label: "Micro-Flick",
@@ -87,7 +86,6 @@ export const MODE_META: Record<string, ModeMeta> = {
     label: "Priority Switch",
     category: "dynamic",
     description: "El resaltado tiene reloj: limpialo antes de que escape.",
-    isNew: true,
   },
   tracking: {
     label: "Tracking",
@@ -98,7 +96,6 @@ export const MODE_META: Record<string, ModeMeta> = {
     label: "Strafe Track",
     category: "tracking",
     description: "Trackeá mientras te movés; quieto no suma.",
-    isNew: true,
   },
   reactive_track: {
     label: "Reactive Track",
