@@ -130,57 +130,56 @@ impl ExerciseState {
         Some(self.targets[idx].pos)
     }
 
-    /// Switching guide: restarts the per-flick bookkeeping. The round totals
+    /// Switching guide: restarts the per-channel bookkeeping. The round totals
     /// are kept, so the "línea guía" percentage spans the whole session.
     pub(super) fn reset_switch_guide_flick(&mut self) {
         self.switch_guide_acc = 0.0;
-        self.switch_guide_penalty = 0.0;
         self.switch_guide_off = false;
     }
 
-    /// Switching guide: samples whether the crosshair is following the tracer
-    /// from the bot that was just cleared to the new highlight. Off-line time
-    /// costs points, capped per flick so a single wide sweep cannot wipe the
-    /// round.
+    /// Switching guide: samples whether the crosshair is following the channel
+    /// from the bot that was just cleared to the new highlight. Time off the
+    /// channel drains points continuously with no cap.
     pub(super) fn update_switch_guide(&mut self, dt: f32, eye: Vec3, aim_dir: Vec3) {
         let Some(trace) = self.switch_trace else {
             self.switch_guide_off = false;
             return;
         };
 
-        let deviation = switch_guide_deviation_deg(eye, trace.from, trace.to, aim_dir);
-        let on_line = deviation <= SWITCH_GUIDE_TOLERANCE_DEG;
-        self.switch_guide_off = !on_line;
+        let (deviation, progress) = switch_guide_sample(eye, trace.from, trace.to, aim_dir);
+        let inside = deviation <= SWITCH_GUIDE_TOLERANCE_DEG;
+        self.switch_guide_off = !inside;
+        // Parking the crosshair on the bot that was just killed is neutral
+        // ground: it neither earns line credit nor gets charged. Without this
+        // the starting point of the channel would farm 100% by standing still.
+        if inside && progress < SWITCH_GUIDE_MIN_PROGRESS {
+            return;
+        }
+
         self.switch_guide_total_time += dt;
-        if on_line {
+        if inside {
             self.switch_guide_on_time += dt;
             return;
         }
 
-        let room = (SWITCH_GUIDE_MAX_PENALTY - self.switch_guide_penalty).max(0.0);
-        if room <= 0.0 {
-            return;
-        }
         self.switch_guide_acc += SWITCH_GUIDE_DRAIN_PER_S * dt;
         let whole = self.switch_guide_acc.floor();
         if whole >= 1.0 {
-            let charge = whole.min(room);
             self.switch_guide_acc -= whole;
-            self.switch_guide_penalty += charge;
-            self.score = (self.score - charge as i32).max(0);
+            self.score = (self.score - whole as i32).max(0);
         }
     }
 }
 
-/// Angle between the aim direction and the arc that sweeps from `from` to `to`
-/// as seen from `eye`, in degrees. The arc is the flick path the tracer draws;
-/// clamping to the endpoints keeps a shot beyond either bot from reading as
-/// "on the line".
-fn switch_guide_deviation_deg(eye: Vec3, from: Vec3, to: Vec3, aim: Vec3) -> f32 {
+/// Angular distance in degrees from the aim direction to the arc that sweeps
+/// from `from` to `to` as seen from `eye`, plus how far along that arc the aim
+/// projects (0 = at `from`, 1 = at `to`). Clamping to the endpoints keeps a
+/// shot beyond either bot from reading as "on the line".
+fn switch_guide_sample(eye: Vec3, from: Vec3, to: Vec3, aim: Vec3) -> (f32, f32) {
     let u = from - eye;
     let v = to - eye;
     if u.length_squared() < 1e-6 || v.length_squared() < 1e-6 || aim.length_squared() < 1e-6 {
-        return 0.0;
+        return (0.0, 1.0);
     }
     let u = u.normalize();
     let v = v.normalize();
@@ -188,26 +187,33 @@ fn switch_guide_deviation_deg(eye: Vec3, from: Vec3, to: Vec3, aim: Vec3) -> f32
 
     let angle_from = u.dot(w).clamp(-1.0, 1.0).acos();
     let angle_to = v.dot(w).clamp(-1.0, 1.0).acos();
+    let span = u.dot(v).clamp(-1.0, 1.0).acos();
 
     let normal = u.cross(v);
-    if normal.length_squared() < 1e-8 {
-        // Degenerate arc: measure against the nearest endpoint.
-        return angle_from.min(angle_to).to_degrees();
+    if normal.length_squared() < 1e-8 || span < 1e-4 {
+        // Degenerate channel: measure against the nearest endpoint.
+        return (angle_from.min(angle_to).to_degrees(), 1.0);
     }
     let normal = normal.normalize();
 
     let off_plane = w.dot(normal).abs().clamp(0.0, 1.0).asin();
     let projected = w - normal * w.dot(normal);
     if projected.length_squared() < 1e-10 {
-        // Aiming straight along the arc's normal: as far off as it gets.
-        return off_plane.to_degrees();
+        // Aiming straight along the channel's normal: as far off as it gets.
+        return (off_plane.to_degrees(), 0.0);
     }
     let projected = projected.normalize();
     let inside_arc = (projected - u).length() <= (u - v).length()
         && (projected - v).length() <= (u - v).length();
     if inside_arc {
-        off_plane.to_degrees()
+        let progress = (u.dot(projected).clamp(-1.0, 1.0).acos() / span).clamp(0.0, 1.0);
+        (off_plane.to_degrees(), progress)
     } else {
-        angle_from.min(angle_to).to_degrees()
+        let (deviation, progress) = if angle_from <= angle_to {
+            (angle_from, 0.0)
+        } else {
+            (angle_to, 1.0)
+        };
+        (deviation.to_degrees(), progress)
     }
 }

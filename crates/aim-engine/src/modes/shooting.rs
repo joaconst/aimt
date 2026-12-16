@@ -9,9 +9,6 @@ impl ExerciseState {
         events: &mut FrameEvents,
     ) {
         events.shot_fired = true;
-        // One Tap uses this to reject clicks faster than the cadence. It is
-        // stamped before resolving the shot so a miss still counts as a tap.
-        self.last_shot_at = self.clock;
 
         let accurate = physics.is_counter_strafe_accurate();
 
@@ -35,30 +32,6 @@ impl ExerciseState {
                     best_dist = d;
                     best_idx = Some(i);
                 }
-            }
-        }
-
-        // Headshot Only: the sphere is the head, and a proxy sphere below it
-        // stands in for the body. A body hit eats the bullet as a miss but
-        // leaves the bot alive, so only clean headshots score.
-        let mut body_hit = false;
-        if self.mode.is_headshot_only() {
-            let mut body_dist = if best_idx.is_some() {
-                best_dist
-            } else {
-                wall_hit_dist.unwrap_or(f32::INFINITY)
-            };
-            for t in &self.targets {
-                let body = t.pos - Vec3::Y * HEADSHOT_BODY_OFFSET;
-                if let Some(d) = intersect_ray_sphere(eye, shot_dir, body, HEADSHOT_BODY_RADIUS) {
-                    if d < body_dist {
-                        body_dist = d;
-                        body_hit = true;
-                    }
-                }
-            }
-            if body_hit {
-                best_idx = None;
             }
         }
 
@@ -104,28 +77,18 @@ impl ExerciseState {
                     let remaining = ((ttl - removed.age) / ttl).clamp(0.0, 1.0);
                     (50.0 + 150.0 * remaining).round() as i32
                 }
-                ExerciseMode::Hold | ExerciseMode::PeekClear | ExerciseMode::JigglePeek => {
+                ExerciseMode::Hold => {
                     let window = self.hold_window.max(0.01);
                     let since = removed.visible_since.unwrap_or(self.clock);
                     let remaining = ((window - (self.clock - since)) / window).clamp(0.0, 1.0);
                     (100.0 + 120.0 * remaining).round() as i32
-                }
-                ExerciseMode::StopTap => {
-                    // The drill rewards the clean shot: stop first, then tap.
-                    if accurate {
-                        150
-                    } else {
-                        80
-                    }
                 }
                 ExerciseMode::PrioritySwitch => {
                     let window = self.priority_window.max(0.01);
                     let remaining = (self.priority_left / window).clamp(0.0, 1.0);
                     (100.0 + 120.0 * remaining).round() as i32
                 }
-                ExerciseMode::OneTap => 120,
                 ExerciseMode::HeadshotOnly => 160,
-                ExerciseMode::AngleClear => 130,
                 ExerciseMode::Dynamic => {
                     let ttl = removed
                         .ttl
@@ -198,10 +161,9 @@ impl ExerciseState {
                 ExerciseMode::Switching => {
                     let from = removed.pos;
                     let respawn_slot = self.spawn_switch_target(removed.grid_slot);
-                    // The trace runs from the bot the player just cleared to
-                    // the one that becomes hittable, so the flick path is
-                    // readable for a fraction of a second. It doubles as the
-                    // guide the crosshair must follow.
+                    // A permanent channel runs from the bot just cleared to the
+                    // one that becomes hittable. It stays until this same hit
+                    // replaces it with the next channel.
                     if let Some(to) = self.refresh_switch_highlight(respawn_slot) {
                         self.switch_trace = Some(SwitchTrace { from, to, age: 0.0 });
                         self.reset_switch_guide_flick();
@@ -217,14 +179,6 @@ impl ExerciseState {
                     }
                 }
                 ExerciseMode::ReactiveTrack => {}
-                ExerciseMode::PeekClear => {
-                    self.peek_wins += 1;
-                    self.hold_cooldown = self.rng.range(PEEK_COOLDOWN_MIN, PEEK_COOLDOWN_MAX);
-                }
-                ExerciseMode::StopTap => {
-                    self.reflex_cooldown =
-                        self.rng.range(STOP_TAP_COOLDOWN_MIN, STOP_TAP_COOLDOWN_MAX);
-                }
                 ExerciseMode::StrafeTrack => {}
                 ExerciseMode::PrioritySwitch => {
                     self.peek_wins += 1;
@@ -238,16 +192,7 @@ impl ExerciseState {
                     }
                     self.start_priority_window();
                 }
-                ExerciseMode::OneTap => self.spawn_headhunter_target(0.30),
                 ExerciseMode::HeadshotOnly => self.spawn_headhunter_target(HEADSHOT_RADIUS),
-                ExerciseMode::JigglePeek => {
-                    // The next bot is not spawned here: the update loop waits
-                    // for the player to break line of sight first.
-                    self.peek_wins += 1;
-                    self.jiggle_hidden_required = true;
-                    self.hold_cooldown = self.rng.range(JIGGLE_COOLDOWN_MIN, JIGGLE_COOLDOWN_MAX);
-                }
-                ExerciseMode::AngleClear => self.spawn_angle_target(),
             }
         } else {
             if self.started {
@@ -260,28 +205,12 @@ impl ExerciseState {
                 self.score = (self.score - 25).max(0);
             }
             events.miss = true;
-            if !body_hit {
-                if let Some(wd) = wall_hit_dist {
-                    self.impacts.push(ImpactMarker {
-                        pos: eye + shot_dir * wd,
-                        ttl: 0.35,
-                    });
-                }
+            if let Some(wd) = wall_hit_dist {
+                self.impacts.push(ImpactMarker {
+                    pos: eye + shot_dir * wd,
+                    ttl: 0.35,
+                });
             }
-        }
-    }
-
-    /// One Tap: a click inside the cadence window is rejected as a miss. It
-    /// deliberately leaves `last_shot_at` untouched, so mashing the button
-    /// keeps landing inside the window instead of resetting it.
-    pub(super) fn register_tap_penalty(&mut self, events: &mut FrameEvents) {
-        events.shot_fired = true;
-        events.miss = true;
-        if self.started {
-            self.shots += 1;
-            self.misses += 1;
-            self.streak = 0;
-            self.score = (self.score - 25).max(0);
         }
     }
 

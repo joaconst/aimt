@@ -74,14 +74,9 @@ const MODES = new Set([
   "bounce",
   "micro_cluster",
   "range",
-  "peek_clear",
-  "stop_tap",
   "strafe_track",
   "priority_switch",
-  "one_tap",
   "headshot_only",
-  "jiggle_peek",
-  "angle_clear",
 ]);
 
 /** Tracking modes score time on target, so hits/shot counts do not line up. */

@@ -32,16 +32,10 @@ export const MODE_META: Record<string, ModeMeta> = {
     category: "static",
     description: "Un objetivo por vez a altura de cabeza.",
   },
-  one_tap: {
-    label: "One Tap",
-    category: "static",
-    description: "Un tiro por objetivo: esperá el cadence y tocá una vez.",
-    isNew: true,
-  },
   headshot_only: {
-    label: "Headshot Only",
+    label: "Headhunter Mini",
     category: "static",
-    description: "Solo la cabeza cuenta: el cuerpo come bala y no mata.",
+    description: "Solo la cabeza: un bot chiquito, sin cuerpo.",
     isNew: true,
   },
   aim_micro: {
@@ -87,7 +81,7 @@ export const MODE_META: Record<string, ModeMeta> = {
   switching: {
     label: "Switching",
     category: "dynamic",
-    description: "Solo el resaltado cuenta. Cambiá de objetivo.",
+    description: "Solo el resaltado cuenta. Seguí el canal hasta el próximo.",
   },
   priority_switch: {
     label: "Priority Switch",
@@ -121,30 +115,6 @@ export const MODE_META: Record<string, ModeMeta> = {
     category: "movement",
     description: "Rendija angosta: dispará antes de que cruce.",
   },
-  peek_clear: {
-    label: "Peek & Clear",
-    category: "movement",
-    description: "Cobertura central: asomá, limpiá el ángulo y cruzá al otro lado.",
-    isNew: true,
-  },
-  stop_tap: {
-    label: "Stop & Tap",
-    category: "movement",
-    description: "Strafiá, frená con counter-strafe y dispará en deadzone.",
-    isNew: true,
-  },
-  jiggle_peek: {
-    label: "Jiggle Peek",
-    category: "movement",
-    description: "Asomate, dispará y volvé a cubierto antes del próximo bot.",
-    isNew: true,
-  },
-  angle_clear: {
-    label: "Angle Clear",
-    category: "movement",
-    description: "Cobertura ancha: limpiá los ángulos escondidos de cada lado.",
-    isNew: true,
-  },
 };
 
 /** Kept for the summary, HUD and older call sites. */
@@ -159,12 +129,5 @@ export function isTrackingMode(mode: string): boolean {
 
 /** Modes played with A/D strafing and the counter-strafe meter. */
 export function usesAdMovement(mode: string): boolean {
-  return (
-    mode === "ad_strafe" ||
-    mode === "peek_clear" ||
-    mode === "stop_tap" ||
-    mode === "strafe_track" ||
-    mode === "jiggle_peek" ||
-    mode === "angle_clear"
-  );
+  return mode === "ad_strafe" || mode === "strafe_track";
 }

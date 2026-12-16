@@ -20,7 +20,7 @@ export interface HudSnapshot {
   counter_strafe_enabled: boolean;
   duel_remaining: number;
   duel_window: number;
-  peek_state: "duel" | "hide" | "";
+  peek_state: "duel" | "";
   peeks: number;
   peek_wins: number;
   peek_failures: number;

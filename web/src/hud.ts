@@ -32,13 +32,7 @@ export function createHudController(crosshair: CrosshairOverlay): HudController 
       // paints the extra value red when the crosshair drifts off the line.
       hudExtra.classList.toggle("is-off-line", hud.mode === "switching" && hud.guide_off);
 
-      if (
-        hud.mode === "reflex" ||
-        hud.mode === "hold" ||
-        hud.mode === "peek_clear" ||
-        hud.mode === "stop_tap" ||
-        hud.mode === "jiggle_peek"
-      ) {
+      if (hud.mode === "reflex" || hud.mode === "hold") {
         hudExtraLabel.textContent = "REACCIÓN";
         hudExtra.textContent =
           hud.avg_reaction_ms > 0 ? `${Math.round(hud.avg_reaction_ms)}ms` : "--";
@@ -80,9 +74,8 @@ export function createHudController(crosshair: CrosshairOverlay): HudController 
       }
 
       const duelVisible = hud.peek_state === "duel";
-      const hideVisible = hud.peek_state === "hide";
 
-      peekHud.classList.toggle("hidden", !(duelVisible || hideVisible) || !locked);
+      peekHud.classList.toggle("hidden", !duelVisible || !locked);
       if (duelVisible) {
         peekHudLabel.textContent = "VENTANA DE REACCIÓN";
         const ratio =
@@ -94,12 +87,6 @@ export function createHudController(crosshair: CrosshairOverlay): HudController 
           ratio > 0.5 ? "var(--ok)" : ratio > 0.25 ? "#f5b942" : "var(--accent)";
         peekStatus.textContent = `${Math.max(0, Math.round(hud.duel_remaining * 1000))} ms`;
         peekStatus.className = `strafe-badge ${ratio < 0.3 ? "warn" : "ok"}`;
-      } else if (hideVisible) {
-        peekHudLabel.textContent = "JIGGLE PEEK";
-        peekBarFill.style.width = "100%";
-        peekBarFill.style.backgroundColor = "var(--accent)";
-        peekStatus.textContent = "OCULTATE";
-        peekStatus.className = "strafe-badge warn";
       }
 
       crosshair.apply(hud.speed_ratio, firingPulse);

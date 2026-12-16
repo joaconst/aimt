@@ -4,8 +4,7 @@ use wasm_bindgen::JsCast;
 
 use crate::camera::ValorantCamera;
 use crate::modes::{
-    ExerciseMode, ExerciseState, HEADSHOT_BODY_OFFSET, HEADSHOT_BODY_RADIUS, HOLD_WALL_INNER_X,
-    SWITCH_TRACE_TTL,
+    ExerciseMode, ExerciseState, HOLD_WALL_INNER_X, SWITCH_GUIDE_TOLERANCE_DEG, SWITCH_TRACE_TTL,
 };
 use crate::visuals::{target_highlight, target_tint};
 
@@ -292,7 +291,7 @@ impl GlRenderer {
             for target in &state.targets {
                 let base = state.target_color;
                 // Priority Switch runs its timer on the highlighted bot only;
-                // Angle Hold and Peek & Clear expose a single target.
+                // Angle Hold exposes a single target.
                 let timed_duel = state.duel_window_state().is_some()
                     && (state.mode != ExerciseMode::PrioritySwitch || target.is_highlighted);
                 let color = if timed_duel {
@@ -312,31 +311,20 @@ impl GlRenderer {
                 };
                 let rim = if target.is_highlighted { 0.9 } else { 0.5 };
                 self.draw_sphere(vp, target.pos, target.radius, Material::solid(color, rim));
-                if state.mode == ExerciseMode::HeadshotOnly {
-                    // Visual proxy for the body: hitting it counts as a miss,
-                    // so it must be visible even though the head is the target.
-                    self.draw_sphere(
-                        vp,
-                        target.pos - Vec3::Y * HEADSHOT_BODY_OFFSET,
-                        HEADSHOT_BODY_RADIUS,
-                        Material::solid(base * 0.45, 0.35),
-                    );
-                }
             }
 
-            // Switching: a short tracer from the bot that was just cleared to
-            // the new highlight, so the flick path reads at a glance. It fades
-            // out over `SWITCH_TRACE_TTL` and never becomes a persistent laser.
+            // Switching: the guide is a permanent channel from the bot that was
+            // just cleared to the new highlight, kept until the next hit swaps
+            // it for a fresh one. Its width mirrors the angular tolerance the
+            // engine enforces. Priority Switch keeps its short-lived thin tracer.
             if matches!(
                 state.mode,
                 ExerciseMode::Switching | ExerciseMode::PrioritySwitch
             ) {
                 if let Some(trace) = state.switch_trace {
-                    let progress = (trace.age / SWITCH_TRACE_TTL).clamp(0.0, 1.0);
-                    let alpha = 1.0 - progress;
-                    // Off the corridor the guide turns red: it is the cue that
-                    // the current sweep is losing points.
-                    let color = if state.switch_guide_off() {
+                    let color = if state.mode == ExerciseMode::Switching && state.switch_guide_off()
+                    {
+                        // Off the channel: red is the cue that points are draining.
                         Vec3::new(1.0, 0.24, 0.30)
                     } else {
                         target_highlight(state.target_color)
@@ -344,13 +332,49 @@ impl GlRenderer {
                     gl.enable(glow::BLEND);
                     gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
                     gl.depth_mask(false);
-                    self.draw_line(
-                        vp,
-                        trace.from,
-                        trace.to,
-                        0.035,
-                        Material::glow(color, 0.45).with_alpha(alpha),
-                    );
+
+                    if state.mode == ExerciseMode::Switching {
+                        let eye = camera.position;
+                        let u = trace.from - eye;
+                        let v = trace.to - eye;
+                        let normal = u.cross(v).normalize_or_zero();
+                        let half_tan = SWITCH_GUIDE_TOLERANCE_DEG.to_radians().tan();
+                        if normal.length_squared() > 0.5 {
+                            let side_from = u.normalize().cross(normal).normalize();
+                            let side_to = v.normalize().cross(normal).normalize();
+                            let from_lo = trace.from - side_from * (u.length() * half_tan);
+                            let from_hi = trace.from + side_from * (u.length() * half_tan);
+                            let to_lo = trace.to - side_to * (v.length() * half_tan);
+                            let to_hi = trace.to + side_to * (v.length() * half_tan);
+                            for (a, b) in [(from_lo, to_lo), (from_hi, to_hi)] {
+                                self.draw_line(
+                                    vp,
+                                    a,
+                                    b,
+                                    0.03,
+                                    Material::glow(color, 0.45).with_alpha(0.55),
+                                );
+                            }
+                        }
+                        self.draw_line(
+                            vp,
+                            trace.from,
+                            trace.to,
+                            0.022,
+                            Material::glow(color, 0.45).with_alpha(0.4),
+                        );
+                    } else {
+                        let progress = (trace.age / SWITCH_TRACE_TTL).clamp(0.0, 1.0);
+                        let alpha = 1.0 - progress;
+                        self.draw_line(
+                            vp,
+                            trace.from,
+                            trace.to,
+                            0.035,
+                            Material::glow(color, 0.45).with_alpha(alpha),
+                        );
+                    }
+
                     gl.depth_mask(true);
                     gl.disable(glow::BLEND);
                 }

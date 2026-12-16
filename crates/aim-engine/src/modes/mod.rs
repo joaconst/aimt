@@ -110,14 +110,18 @@ const SWITCH_CENTER_Y: f32 = 2.0;
 /// on screen. Short enough to read as a switch cue, not as a persistent laser.
 pub(crate) const SWITCH_TRACE_TTL: f32 = 0.25;
 
-/// Switching guide: the tracer also marks the corridor the flick is meant to
-/// follow. While the guide is on screen, sweeping the crosshair outside this
-/// angular band costs points; staying inside builds the "línea guía" stat.
-pub(crate) const SWITCH_GUIDE_TOLERANCE_DEG: f32 = 2.5;
-/// Points lost per second spent off the guide.
+/// Switching guide: the channel the flick must follow from the cleared bot to
+/// the next highlight. While the channel is on screen, sweeping the crosshair
+/// outside this angular band costs points; staying inside builds the "línea
+/// guía" stat. At the 12.5 m plane ±1.5° is about the bot's own diameter.
+pub(crate) const SWITCH_GUIDE_TOLERANCE_DEG: f32 = 1.5;
+/// Points lost per second spent off the channel. No per-flick cap: leaving the
+/// channel for long can take the score all the way down to zero.
 const SWITCH_GUIDE_DRAIN_PER_S: f32 = 120.0;
-/// Hard cap per flick: leaving the line never costs more than a clean hit.
-const SWITCH_GUIDE_MAX_PENALTY: f32 = 30.0;
+/// Share of the arc, from the cleared bot, that counts as neutral ground:
+/// parking the crosshair on the bot that was just killed neither earns line
+/// credit nor gets charged.
+const SWITCH_GUIDE_MIN_PROGRESS: f32 = 0.08;
 
 /// Bounce: balls bouncing under gravity, clicked mid-flight.
 const BOUNCE_TARGETS: usize = 4;
@@ -180,33 +184,6 @@ const HOLD_HIDE_MAX: f32 = 0.55;
 const HOLD_COOLDOWN_MIN: f32 = 0.08;
 const HOLD_COOLDOWN_MAX: f32 = 0.24;
 
-/// Peek & Clear: a central cover hides the bot from the spawn position. The
-/// player has to strafe out, clear the angle and then cross to the other side
-/// for the next one. The bot sits still at head height while the player peeks.
-const PEEK_COVER_HALF_WIDTH: f32 = 1.35;
-const PEEK_COVER_Z: f32 = -6.0;
-const PEEK_COVER_HEIGHT: f32 = 4.2;
-const PEEK_COVER_DEPTH: f32 = 0.6;
-/// Far enough past the cover that the swing is a real peek (~1.1 m from the
-/// center) without turning into a full lane run.
-const PEEK_TARGET_X: f32 = 1.5;
-const PEEK_TARGET_Z: f32 = -9.7;
-const PEEK_TARGET_RADIUS: f32 = 0.28;
-const PEEK_WINDOW_BASE: f32 = 0.90;
-const PEEK_WINDOW_MIN: f32 = 0.50;
-const PEEK_WINDOW_STEP: f32 = 0.02;
-const PEEK_WINDOW_JITTER: f32 = 0.05;
-const PEEK_COOLDOWN_MIN: f32 = 0.20;
-const PEEK_COOLDOWN_MAX: f32 = 0.38;
-
-/// Stop & Tap: one timed target at a time, A/D enabled and counter-strafe
-/// forced. The window is generous enough to strafe, brake and tap, but not to
-/// stand still waiting for a free shot.
-const STOP_TAP_TTL: f32 = 0.90;
-const STOP_TAP_RADIUS: f32 = 0.28;
-const STOP_TAP_COOLDOWN_MIN: f32 = 0.10;
-const STOP_TAP_COOLDOWN_MAX: f32 = 0.24;
-
 /// Strafe Track: tracking while the player strafes. Closer and a bit faster
 /// than regular Tracking; points only accrue while actually moving.
 const STRAFE_TRACK_Z: f32 = -8.5;
@@ -227,45 +204,8 @@ const PRIORITY_WINDOW_MIN: f32 = 0.60;
 const PRIORITY_WINDOW_STEP: f32 = 0.03;
 const PRIORITY_WINDOW_JITTER: f32 = 0.06;
 
-/// One Tap: minimum time between accepted shots. Faster clicks are misses and
-/// leave the bot alive, so the drill teaches a deliberate cadence.
-const ONE_TAP_MIN_INTERVAL: f32 = 0.25;
-
-/// Headshot Only: the sphere is the head and the body is a proxy below it, so
-/// a body hit counts as a miss but leaves the bot alive.
+/// Headhunter Mini: only the small head sphere exists and counts.
 pub const HEADSHOT_RADIUS: f32 = 0.17;
-pub const HEADSHOT_BODY_OFFSET: f32 = 0.42;
-pub const HEADSHOT_BODY_RADIUS: f32 = 0.32;
-
-/// Jiggle Peek: one angle held behind the same central cover as Peek & Clear.
-/// Each shot forces the player back into cover: the next bot only appears once
-/// line of sight is broken, so the drill trains the peek-hide-peek rhythm
-/// instead of a single swing.
-const JIGGLE_TARGET_X: f32 = 1.5;
-const JIGGLE_TARGET_Z: f32 = -9.7;
-const JIGGLE_TARGET_RADIUS: f32 = 0.26;
-const JIGGLE_WINDOW_BASE: f32 = 0.65;
-const JIGGLE_WINDOW_MIN: f32 = 0.40;
-const JIGGLE_WINDOW_STEP: f32 = 0.015;
-const JIGGLE_WINDOW_JITTER: f32 = 0.04;
-const JIGGLE_COOLDOWN_MIN: f32 = 0.08;
-const JIGGLE_COOLDOWN_MAX: f32 = 0.16;
-
-/// Angle Clear: a wide central cover with several bots tucked behind both
-/// edges at different depths and heights. None is visible from the spawn, so
-/// the player has to strafe to a side to clear its angles.
-const ANGLE_COVER_HALF_WIDTH: f32 = 2.6;
-const ANGLE_COVER_Z: f32 = -6.0;
-const ANGLE_COVER_HEIGHT: f32 = 4.2;
-const ANGLE_COVER_DEPTH: f32 = 0.6;
-const ANGLE_BOTS: usize = 3;
-const ANGLE_MIN_X: f32 = 3.2;
-const ANGLE_MAX_X: f32 = 5.2;
-const ANGLE_Z_NEAR: f32 = -12.5;
-const ANGLE_Z_FAR: f32 = -16.0;
-const ANGLE_Y_MIN: f32 = 1.25;
-const ANGLE_Y_MAX: f32 = 2.15;
-const ANGLE_RADIUS: f32 = 0.30;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -286,14 +226,9 @@ pub enum ExerciseMode {
     Bounce,
     MicroCluster,
     Range,
-    PeekClear,
-    StopTap,
     StrafeTrack,
     PrioritySwitch,
-    OneTap,
     HeadshotOnly,
-    JigglePeek,
-    AngleClear,
 }
 
 /// Phases of a single Angle Hold enemy: waiting behind cover, crossing the
@@ -323,14 +258,9 @@ impl ExerciseMode {
             "bounce" => Self::Bounce,
             "micro_cluster" => Self::MicroCluster,
             "range" => Self::Range,
-            "peek_clear" => Self::PeekClear,
-            "stop_tap" => Self::StopTap,
             "strafe_track" => Self::StrafeTrack,
             "priority_switch" => Self::PrioritySwitch,
-            "one_tap" => Self::OneTap,
             "headshot_only" => Self::HeadshotOnly,
-            "jiggle_peek" => Self::JigglePeek,
-            "angle_clear" => Self::AngleClear,
             _ => Self::AimGrid,
         }
     }
@@ -353,40 +283,20 @@ impl ExerciseMode {
             Self::Bounce => "bounce",
             Self::MicroCluster => "micro_cluster",
             Self::Range => "range",
-            Self::PeekClear => "peek_clear",
-            Self::StopTap => "stop_tap",
             Self::StrafeTrack => "strafe_track",
             Self::PrioritySwitch => "priority_switch",
-            Self::OneTap => "one_tap",
             Self::HeadshotOnly => "headshot_only",
-            Self::JigglePeek => "jiggle_peek",
-            Self::AngleClear => "angle_clear",
         }
     }
 
     pub fn allows_movement(&self) -> bool {
-        matches!(
-            self,
-            Self::AdStrafe
-                | Self::PeekClear
-                | Self::StopTap
-                | Self::StrafeTrack
-                | Self::JigglePeek
-                | Self::AngleClear
-        )
+        matches!(self, Self::AdStrafe | Self::StrafeTrack)
     }
 
     /// Modes where the counter-strafe penalty is part of the drill, so the
     /// player cannot switch it off from the settings panel.
     pub fn forces_counter_strafe(&self) -> bool {
-        matches!(
-            self,
-            Self::PeekClear
-                | Self::StopTap
-                | Self::StrafeTrack
-                | Self::JigglePeek
-                | Self::AngleClear
-        )
+        matches!(self, Self::StrafeTrack)
     }
 
     /// Modes scored by holding the crosshair on a moving target instead of
@@ -406,15 +316,10 @@ impl ExerciseMode {
 
     /// Modes built around a single exposed enemy with a live reaction window.
     pub fn is_duel(&self) -> bool {
-        matches!(self, Self::Hold | Self::PeekClear | Self::JigglePeek)
+        matches!(self, Self::Hold)
     }
 
-    /// Modes that reject a click faster than the tap cadence.
-    pub fn enforces_tap_cadence(&self) -> bool {
-        matches!(self, Self::OneTap)
-    }
-
-    /// Modes where only a head hit counts and the body is a live miss.
+    /// Modes where only the head sphere counts and there is no visible body.
     pub fn is_headshot_only(&self) -> bool {
         matches!(self, Self::HeadshotOnly)
     }
@@ -453,9 +358,10 @@ pub struct ClearedTarget {
 /// immediate replacement, short enough to not distort later timer spawns.
 const CLEARED_GUARD: f32 = 0.75;
 
-/// Visual tracer left when the Switching focus jumps: it links the target that
-/// was just cleared with the one that became hittable. The renderer fades it
-/// out over `SWITCH_TRACE_TTL`.
+/// Visual guide left when the Switching focus jumps: it links the target that
+/// was just cleared with the one that became hittable. Switching keeps it as a
+/// permanent channel until the next hit; Priority Switch fades its tracer out
+/// over `SWITCH_TRACE_TTL`.
 #[derive(Debug, Clone, Copy)]
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub(crate) struct SwitchTrace {
@@ -617,27 +523,23 @@ pub struct ExerciseState {
     /// Switching: the last two slots used by a respawn, so the replacement
     /// never repeats the spot that was just cleared (or the one before it).
     switch_recent_slots: [Option<usize>; 2],
-    /// Switching: transient flick guide after the focus moves.
+    /// Switching: guide channel from the bot just cleared to the new highlight.
+    /// Stays on screen until the next hit replaces it (Priority Switch still
+    /// lets it fade out over `SWITCH_TRACE_TTL`).
     pub(crate) switch_trace: Option<SwitchTrace>,
-    /// Switching guide: seconds spent on the guide across the round, and the
-    /// total time the guide was on screen. Their ratio is the "línea guía" stat.
+    /// Switching guide: seconds inside the channel across the round, and the
+    /// time sampled while not parked on the starting bot. Their ratio is the
+    /// "línea guía" stat.
     switch_guide_on_time: f32,
     switch_guide_total_time: f32,
-    /// Switching guide: fractional points pending from the current flick.
+    /// Switching guide: fractional points pending from the current channel.
     switch_guide_acc: f32,
-    /// Switching guide: points already charged for the current flick (capped).
-    switch_guide_penalty: f32,
-    /// Switching guide: true while the crosshair sits outside the corridor.
+    /// Switching guide: true while the crosshair sits outside the channel.
     switch_guide_off: bool,
     /// Priority Switch: seconds left on the highlighted bot.
     priority_left: f32,
     /// Priority Switch: length of the current focus window.
     priority_window: f32,
-    /// One Tap: clock time of the last accepted shot.
-    last_shot_at: f32,
-    /// Jiggle Peek: the next bot only spawns after the player breaks line of
-    /// sight, which is what forces the peek-hide-peek rhythm.
-    jiggle_hidden_required: bool,
 }
 
 impl ExerciseState {
@@ -693,12 +595,9 @@ impl ExerciseState {
             switch_guide_on_time: 0.0,
             switch_guide_total_time: 0.0,
             switch_guide_acc: 0.0,
-            switch_guide_penalty: 0.0,
             switch_guide_off: false,
             priority_left: PRIORITY_WINDOW_BASE,
             priority_window: PRIORITY_WINDOW_BASE,
-            last_shot_at: -10.0,
-            jiggle_hidden_required: false,
         };
         s.setup_mode(ExerciseMode::AimGrid, true);
         s
@@ -775,12 +674,9 @@ impl ExerciseState {
         self.switch_guide_on_time = 0.0;
         self.switch_guide_total_time = 0.0;
         self.switch_guide_acc = 0.0;
-        self.switch_guide_penalty = 0.0;
         self.switch_guide_off = false;
         self.priority_left = PRIORITY_WINDOW_BASE;
         self.priority_window = PRIORITY_WINDOW_BASE;
-        self.last_shot_at = -10.0;
-        self.jiggle_hidden_required = false;
 
         self.build_arena_geometry();
         self.spawn_initial_targets();
@@ -805,38 +701,6 @@ impl ExerciseState {
                     Vec3::new(width, HOLD_WALL_HEIGHT, HOLD_WALL_DEPTH),
                 ));
             }
-        } else if self.mode == ExerciseMode::PeekClear {
-            // One central block: from the spawn the bot is fully hidden, so the
-            // only way to see it is to strafe out to the matching side.
-            self.walls.push(Aabb::from_center_size(
-                Vec3::new(0.0, PEEK_COVER_HEIGHT * 0.5, PEEK_COVER_Z),
-                Vec3::new(
-                    PEEK_COVER_HALF_WIDTH * 2.0,
-                    PEEK_COVER_HEIGHT,
-                    PEEK_COVER_DEPTH,
-                ),
-            ));
-        } else if self.mode == ExerciseMode::JigglePeek {
-            // Same central cover: the angle is held, not crossed.
-            self.walls.push(Aabb::from_center_size(
-                Vec3::new(0.0, PEEK_COVER_HEIGHT * 0.5, PEEK_COVER_Z),
-                Vec3::new(
-                    PEEK_COVER_HALF_WIDTH * 2.0,
-                    PEEK_COVER_HEIGHT,
-                    PEEK_COVER_DEPTH,
-                ),
-            ));
-        } else if self.mode == ExerciseMode::AngleClear {
-            // Wider cover so bots tucked behind both edges at different
-            // depths stay hidden from the spawn.
-            self.walls.push(Aabb::from_center_size(
-                Vec3::new(0.0, ANGLE_COVER_HEIGHT * 0.5, ANGLE_COVER_Z),
-                Vec3::new(
-                    ANGLE_COVER_HALF_WIDTH * 2.0,
-                    ANGLE_COVER_HEIGHT,
-                    ANGLE_COVER_DEPTH,
-                ),
-            ));
         }
     }
 
@@ -869,12 +733,14 @@ impl ExerciseState {
         }
 
         self.clock += dt;
-        if let Some(trace) = &mut self.switch_trace {
-            trace.age += dt;
-            if trace.age >= SWITCH_TRACE_TTL {
-                self.switch_trace = None;
-                // No guide on screen: nothing left to be "off" of.
-                self.switch_guide_off = false;
+        // Priority Switch's tracer fades over `SWITCH_TRACE_TTL`. The Switching
+        // guide is a channel: it stays until the next hit replaces it.
+        if self.mode == ExerciseMode::PrioritySwitch {
+            if let Some(trace) = &mut self.switch_trace {
+                trace.age += dt;
+                if trace.age >= SWITCH_TRACE_TTL {
+                    self.switch_trace = None;
+                }
             }
         }
         if self.started {
@@ -900,15 +766,7 @@ impl ExerciseState {
         if self.mode.is_tracking() {
             self.step_tracking(dt, eye, aim_dir, physics, mouse_down, &mut events);
         } else if mouse_just_pressed {
-            // One Tap: a click inside the cadence window is a real miss, so
-            // spamming the button never beats a deliberate tap.
-            let too_fast = self.mode.enforces_tap_cadence()
-                && self.clock - self.last_shot_at < ONE_TAP_MIN_INTERVAL;
-            if too_fast {
-                self.register_tap_penalty(&mut events);
-            } else {
-                self.handle_single_shot(eye, aim_dir, physics, &mut events);
-            }
+            self.handle_single_shot(eye, aim_dir, physics, &mut events);
         }
 
         events
@@ -950,9 +808,7 @@ impl ExerciseState {
             .map(|(since, window)| (window - (self.clock - since)).max(0.0))
             .unwrap_or(0.0);
 
-        let peek_state = if self.mode == ExerciseMode::JigglePeek && self.jiggle_hidden_required {
-            "hide".to_string()
-        } else if duel.is_some() {
+        let peek_state = if duel.is_some() {
             "duel".to_string()
         } else {
             String::new()
@@ -998,11 +854,11 @@ impl ExerciseState {
     }
 
     /// The exposed enemy and the length of its reaction window, for the duel
-    /// HUD and the target tint. Angle Hold and Peek & Clear expose it through
-    /// line of sight; Priority Switch runs it on the highlighted bot.
+    /// HUD and the target tint. Angle Hold exposes it through line of sight;
+    /// Priority Switch runs it on the highlighted bot.
     pub fn duel_window_state(&self) -> Option<(f32, f32)> {
         match self.mode {
-            ExerciseMode::Hold | ExerciseMode::PeekClear | ExerciseMode::JigglePeek => self
+            ExerciseMode::Hold => self
                 .targets
                 .first()
                 .and_then(|t| t.visible_since)

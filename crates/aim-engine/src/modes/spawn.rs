@@ -84,32 +84,14 @@ impl ExerciseState {
             ExerciseMode::Range => {
                 self.begin_range();
             }
-            ExerciseMode::PeekClear => {
-                self.spawn_peek_clear_target();
-            }
-            ExerciseMode::StopTap => {
-                self.spawn_stop_tap_target();
-            }
             ExerciseMode::StrafeTrack => {
                 self.spawn_strafe_track_target();
             }
             ExerciseMode::PrioritySwitch => {
                 self.begin_priority_switch();
             }
-            ExerciseMode::OneTap => {
-                self.spawn_headhunter_target(0.30);
-            }
             ExerciseMode::HeadshotOnly => {
                 self.spawn_headhunter_target(HEADSHOT_RADIUS);
-            }
-            ExerciseMode::JigglePeek => {
-                self.hold_side_right = self.rng.next_f32() < 0.5;
-                self.spawn_jiggle_target();
-            }
-            ExerciseMode::AngleClear => {
-                for _ in 0..ANGLE_BOTS {
-                    self.spawn_angle_target();
-                }
             }
         }
     }
@@ -354,12 +336,6 @@ impl ExerciseState {
         self.spawn_timed_target(REFLEX_RADIUS, REFLEX_TTL);
     }
 
-    /// Stop & Tap shares the Reflex geometry: one random bot away from the
-    /// crosshair, but with its own window and size.
-    pub(super) fn spawn_stop_tap_target(&mut self) {
-        self.spawn_timed_target(STOP_TAP_RADIUS, STOP_TAP_TTL);
-    }
-
     fn spawn_timed_target(&mut self, radius: f32, ttl: f32) {
         let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
         let min_center_cos = REFLEX_MIN_CENTER_DEG.to_radians().cos();
@@ -486,36 +462,6 @@ impl ExerciseState {
         });
     }
 
-    /// Peek & Clear: the next bot spawns on the opposite side of the central
-    /// cover. From the center it is invisible; the player must strafe out.
-    pub(super) fn spawn_peek_clear_target(&mut self) {
-        // First appearance is a coin flip; every respawn crosses to the other
-        // side so the drill always forces a new swing.
-        let right = if self.peek_peeks == 0 {
-            self.rng.next_f32() < 0.5
-        } else {
-            !self.hold_side_right
-        };
-        self.hold_side_right = right;
-        let sign = if right { 1.0 } else { -1.0 };
-
-        let window = (PEEK_WINDOW_BASE - self.peek_wins as f32 * PEEK_WINDOW_STEP)
-            .max(PEEK_WINDOW_MIN)
-            + self.rng.range(-PEEK_WINDOW_JITTER, PEEK_WINDOW_JITTER);
-        self.hold_window = window.max(PEEK_WINDOW_MIN);
-
-        self.targets.push(Target {
-            pos: Vec3::new(sign * PEEK_TARGET_X, PLAYER_EYE_HEIGHT, PEEK_TARGET_Z),
-            vel: Vec3::ZERO,
-            radius: PEEK_TARGET_RADIUS,
-            age: 0.0,
-            ttl: None,
-            grid_slot: None,
-            visible_since: None,
-            is_highlighted: false,
-        });
-    }
-
     /// Strafe Track: a single close, fast bot that the player has to track
     /// while strafing with A/D.
     pub(super) fn spawn_strafe_track_target(&mut self) {
@@ -533,70 +479,5 @@ impl ExerciseState {
             visible_since: Some(self.clock),
             is_highlighted: false,
         });
-    }
-
-    /// Jiggle Peek: the same angle, held behind the central cover. The side is
-    /// fixed for the session; after every shot the player must hide first.
-    pub(super) fn spawn_jiggle_target(&mut self) {
-        let sign = if self.hold_side_right { 1.0 } else { -1.0 };
-        let window = (JIGGLE_WINDOW_BASE - self.peek_wins as f32 * JIGGLE_WINDOW_STEP)
-            .max(JIGGLE_WINDOW_MIN)
-            + self.rng.range(-JIGGLE_WINDOW_JITTER, JIGGLE_WINDOW_JITTER);
-        self.hold_window = window.max(JIGGLE_WINDOW_MIN);
-
-        self.targets.push(Target {
-            pos: Vec3::new(sign * JIGGLE_TARGET_X, PLAYER_EYE_HEIGHT, JIGGLE_TARGET_Z),
-            vel: Vec3::ZERO,
-            radius: JIGGLE_TARGET_RADIUS,
-            age: 0.0,
-            ttl: None,
-            grid_slot: None,
-            visible_since: None,
-            is_highlighted: false,
-        });
-    }
-
-    /// Angle Clear: a hidden bot behind one edge of the wide central cover, at
-    /// a random depth/height so each clear needs a different strafe and flick.
-    pub(super) fn spawn_angle_target(&mut self) {
-        let center = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
-        let mut best: Option<(Vec3, f32)> = None; // pos, clearance
-        for _ in 0..24 {
-            let side = if self.rng.next_f32() < 0.5 { -1.0 } else { 1.0 };
-            let pos = Vec3::new(
-                side * self.rng.range(ANGLE_MIN_X, ANGLE_MAX_X),
-                self.rng.range(ANGLE_Y_MIN, ANGLE_Y_MAX),
-                self.rng.range(ANGLE_Z_FAR, ANGLE_Z_NEAR),
-            );
-            // The whole drill depends on the bot being hidden from spawn.
-            if has_line_of_sight(center, pos, &self.walls) {
-                continue;
-            }
-            let clearance = self
-                .targets
-                .iter()
-                .map(|t| t.pos.distance(pos) - t.radius - ANGLE_RADIUS)
-                .fold(f32::MAX, f32::min);
-            if clearance >= 0.35 {
-                best = Some((pos, clearance));
-                break;
-            }
-            if best.is_none_or(|b| clearance > b.1) {
-                best = Some((pos, clearance));
-            }
-        }
-
-        if let Some((pos, _)) = best {
-            self.targets.push(Target {
-                pos,
-                vel: Vec3::ZERO,
-                radius: ANGLE_RADIUS,
-                age: 0.0,
-                ttl: None,
-                grid_slot: None,
-                visible_since: None,
-                is_highlighted: false,
-            });
-        }
     }
 }

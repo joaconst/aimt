@@ -1156,7 +1156,7 @@ fn switching_keeps_one_depth_and_never_respawns_on_the_cleared_slot() {
 }
 
 #[test]
-fn switching_trace_links_cleared_target_to_the_new_highlight_and_fades() {
+fn switching_channel_stays_until_the_next_hit_replaces_it() {
     let mut state = ExerciseState::new(313);
     state.setup_mode(ExerciseMode::Switching, true);
     state.start_session();
@@ -1164,7 +1164,7 @@ fn switching_trace_links_cleared_target_to_the_new_highlight_and_fades() {
     let physics = test_physics();
     let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
 
-    // A miss does not move the focus, so it must not leave a trace.
+    // A miss does not move the focus, so it must not leave a channel.
     let non = (0..state.targets.len())
         .find(|i| !state.targets[*i].is_highlighted)
         .expect("there must be non-highlighted targets");
@@ -1174,7 +1174,7 @@ fn switching_trace_links_cleared_target_to_the_new_highlight_and_fades() {
     assert!(events.miss);
     assert!(state.switch_trace.is_none());
 
-    // Clearing the highlighted bot leaves a trace from that position to the
+    // Clearing the highlighted bot opens a channel from that position to the
     // newly highlighted one.
     let target = state
         .targets
@@ -1187,7 +1187,7 @@ fn switching_trace_links_cleared_target_to_the_new_highlight_and_fades() {
     let events = state.step(0.016, eye, aim, &physics, true, true);
     assert!(events.hit);
 
-    let trace = state.switch_trace.expect("a switch leaves a trace");
+    let trace = state.switch_trace.expect("a switch opens a channel");
     let to = state
         .targets
         .iter()
@@ -1198,12 +1198,36 @@ fn switching_trace_links_cleared_target_to_the_new_highlight_and_fades() {
     assert!(trace.to.distance(to) < 1e-5);
     assert!(trace.from.distance(trace.to) > 1e-4);
 
-    // The guide is short-lived: 0.1 s in it is still fading, past the TTL it
-    // is gone.
-    state.step(0.1, eye, Vec3::NEG_Z, &physics, false, false);
-    assert!(state.switch_trace.is_some());
-    state.step(0.2, eye, Vec3::NEG_Z, &physics, false, false);
-    assert!(state.switch_trace.is_none());
+    // Unlike the old 0.25 s tracer, the channel does not expire: it is still
+    // there well past the TTL while the player lines up the next flick.
+    let mid = (from - eye).normalize() + (to - eye).normalize();
+    let aim_mid = mid.normalize();
+    for _ in 0..10 {
+        state.step(0.1, eye, aim_mid, &physics, false, false);
+    }
+    assert!(state.switch_trace.is_some(), "the channel must persist");
+    let hud = state.snapshot(&physics);
+    assert!(!hud.guide_off);
+    assert!(hud.guide_pct > 99.0);
+
+    // Clearing the next bot swaps the channel for a fresh one that starts at
+    // the bot just killed and points at the new highlight.
+    let aim_next = (to - eye).normalize();
+    let events = state.step(0.016, eye, aim_next, &physics, true, true);
+    assert!(events.hit);
+    let trace = state
+        .switch_trace
+        .expect("the next hit opens a new channel");
+    let next_to = state
+        .targets
+        .iter()
+        .find(|target| target.is_highlighted)
+        .expect("one highlighted target")
+        .pos;
+    assert!(trace.from.distance(to) < 1e-5);
+    assert!(trace.to.distance(next_to) < 1e-5);
+    // Round totals survive the swap: the stat covers the whole session.
+    assert!(state.snapshot(&physics).guide_pct > 99.0);
 }
 
 /// Clears the highlighted Switching bot and returns the guide endpoints plus
@@ -1220,17 +1244,17 @@ fn switch_flick(state: &mut ExerciseState, seed: u64) -> (Vec3, Vec3, Vec3) {
     let aim = (target.pos - eye).normalize();
     let events = state.step(0.016, eye, aim, &physics, true, true);
     assert!(events.hit, "seed {seed}: the highlighted bot must die");
-    let trace = state.switch_trace.expect("the hit leaves a guide");
+    let trace = state.switch_trace.expect("the hit opens a channel");
     (trace.from, trace.to, eye)
 }
 
-/// Aim direction exactly on the guide arc.
+/// Aim direction exactly on the channel arc, halfway to the next bot.
 fn aim_on_guide(from: Vec3, to: Vec3, eye: Vec3) -> Vec3 {
     let mid = (from - eye).normalize() + (to - eye).normalize();
     mid.normalize()
 }
 
-/// Aim direction ten degrees off the guide arc.
+/// Aim direction ten degrees off the channel arc.
 fn aim_off_guide(from: Vec3, to: Vec3, eye: Vec3) -> Vec3 {
     let u = (from - eye).normalize();
     let v = (to - eye).normalize();
@@ -1240,7 +1264,7 @@ fn aim_off_guide(from: Vec3, to: Vec3, eye: Vec3) -> Vec3 {
 }
 
 #[test]
-fn switching_guide_rewards_following_the_line() {
+fn switching_guide_rewards_following_the_channel() {
     let mut state = ExerciseState::new(401);
     state.setup_mode(ExerciseMode::Switching, true);
     state.start_session();
@@ -1250,8 +1274,8 @@ fn switching_guide_rewards_following_the_line() {
     let score_after_hit = state.score;
 
     let physics = test_physics();
-    for _ in 0..3 {
-        state.step(0.08, eye, aim, &physics, false, false);
+    for _ in 0..12 {
+        state.step(0.1, eye, aim, &physics, false, false);
     }
 
     let hud = state.snapshot(&physics);
@@ -1259,38 +1283,38 @@ fn switching_guide_rewards_following_the_line() {
     assert!(!hud.guide_off);
     assert!(
         hud.guide_pct > 99.0,
-        "following the line should read as 100%: {}",
+        "following the channel should read as 100%: {}",
         hud.guide_pct
     );
 }
 
 #[test]
-fn switching_guide_drains_points_when_leaving_the_line() {
+fn switching_guide_start_of_the_channel_is_neutral() {
     let mut state = ExerciseState::new(402);
     state.setup_mode(ExerciseMode::Switching, true);
     state.start_session();
 
-    let (from, to, eye) = switch_flick(&mut state, 402);
-    let aim = aim_off_guide(from, to, eye);
-    let before = state.score;
+    let (from, _to, eye) = switch_flick(&mut state, 402);
+    let score_after_hit = state.score;
+    // Stay parked on the bot that was just cleared, at the start of the arc.
+    let aim = (from - eye).normalize();
 
     let physics = test_physics();
-    for _ in 0..10 {
+    for _ in 0..25 {
         state.step(0.02, eye, aim, &physics, false, false);
     }
 
     let hud = state.snapshot(&physics);
-    assert!(hud.guide_off, "10 degrees off must flag the line as lost");
-    assert_eq!(hud.guide_pct, 0.0);
-    let lost = before - state.score;
-    assert!(
-        (18..=26).contains(&lost),
-        "0.2 s off-line at 120 pts/s should cost ~24 points, lost {lost}"
+    assert_eq!(state.score, score_after_hit, "the start of the arc is free");
+    assert!(!hud.guide_off, "it is still inside the channel");
+    assert_eq!(
+        hud.guide_pct, 0.0,
+        "parking on the starting bot must not farm line credit"
     );
 }
 
 #[test]
-fn switching_guide_penalty_is_capped_per_flick_and_stops_at_expiry() {
+fn switching_guide_drains_points_without_cap_off_the_channel() {
     let mut state = ExerciseState::new(403);
     state.setup_mode(ExerciseMode::Switching, true);
     state.start_session();
@@ -1300,28 +1324,33 @@ fn switching_guide_penalty_is_capped_per_flick_and_stops_at_expiry() {
     let before = state.score;
 
     let physics = test_physics();
-    // 0.5 s of leaving the line: the trace only lives 0.25 s, so the flick can
-    // never cost more than the cap.
-    for _ in 0..25 {
+    for _ in 0..10 {
         state.step(0.02, eye, aim, &physics, false, false);
     }
+
+    let hud = state.snapshot(&physics);
+    assert!(
+        hud.guide_off,
+        "10 degrees off must flag the channel as lost"
+    );
+    assert_eq!(hud.guide_pct, 0.0);
     let lost = before - state.score;
     assert!(
-        lost <= SWITCH_GUIDE_MAX_PENALTY as i32 + 1,
-        "a single flick must not cost more than the cap, lost {lost}"
+        (18..=26).contains(&lost),
+        "0.2 s off the channel at 120 pts/s should cost ~24 points, lost {lost}"
     );
 
-    state.step(0.1, eye, aim, &physics, false, false);
-    let after_expiry = state.score;
+    // There is no per-flick cap: staying off the channel keeps draining until
+    // the score hits its floor.
+    let before_long = state.score;
+    for _ in 0..20 {
+        state.step(0.05, eye, aim, &physics, false, false);
+    }
     assert!(
-        !state.snapshot(&physics).guide_off,
-        "the red off-line cue must clear with the guide"
+        before_long - state.score > 30,
+        "staying off the channel must keep draining past 30 points"
     );
-    state.step(0.5, eye, aim, &physics, false, false);
-    assert_eq!(
-        state.score, after_expiry,
-        "once the guide is gone, looking away is free"
-    );
+    assert_eq!(state.score, 0, "the score floor is zero");
 }
 
 #[test]
@@ -1340,8 +1369,8 @@ fn switching_guide_penalty_is_refresh_rate_independent() {
         before - state.score
     }
 
-    let lost_60 = run(404, 15, 1.0 / 60.0);
-    let lost_240 = run(404, 60, 1.0 / 240.0);
+    let lost_60 = run(404, 12, 1.0 / 60.0);
+    let lost_240 = run(404, 48, 1.0 / 240.0);
     assert!(
         (lost_60 - lost_240).abs() <= 2,
         "penalty should not depend on refresh rate: 60Hz={lost_60}, 240Hz={lost_240}"
@@ -1349,7 +1378,7 @@ fn switching_guide_penalty_is_refresh_rate_independent() {
 }
 
 #[test]
-fn priority_switch_keeps_the_trace_without_the_guide_penalty() {
+fn priority_switch_keeps_fading_tracer_without_guide_penalty() {
     let mut state = ExerciseState::new(405);
     state.setup_mode(ExerciseMode::PrioritySwitch, true);
     state.start_session();
@@ -1359,9 +1388,12 @@ fn priority_switch_keeps_the_trace_without_the_guide_penalty() {
     let before = state.score;
 
     let physics = test_physics();
-    for _ in 0..10 {
-        state.step(0.02, eye, aim, &physics, false, false);
-    }
+    // 0.1 s in, the Priority Switch tracer is still fading.
+    state.step(0.1, eye, aim, &physics, false, false);
+    assert!(state.switch_trace.is_some());
+    // Past its 0.25 s TTL it is gone, unlike the Switching channel.
+    state.step(0.2, eye, aim, &physics, false, false);
+    assert!(state.switch_trace.is_none());
 
     let hud = state.snapshot(&physics);
     assert_eq!(
@@ -1537,121 +1569,31 @@ fn target_color_is_clamped_and_survives_round_resets() {
 }
 
 #[test]
-fn new_phase_one_modes_are_registered_and_require_movement() {
+fn remaining_new_modes_are_registered() {
     for (id, mode) in [
-        ("peek_clear", ExerciseMode::PeekClear),
-        ("stop_tap", ExerciseMode::StopTap),
         ("strafe_track", ExerciseMode::StrafeTrack),
+        ("priority_switch", ExerciseMode::PrioritySwitch),
+        ("headshot_only", ExerciseMode::HeadshotOnly),
     ] {
         assert_eq!(ExerciseMode::from_str_id(id), mode);
         assert_eq!(mode.as_str(), id);
-        assert!(mode.allows_movement(), "{id} must use A/D");
-        assert!(mode.forces_counter_strafe(), "{id} must enforce the brake");
     }
+    assert!(ExerciseMode::StrafeTrack.allows_movement());
+    assert!(ExerciseMode::StrafeTrack.forces_counter_strafe());
     assert!(ExerciseMode::StrafeTrack.is_tracking());
     assert!(ExerciseMode::StrafeTrack.scores_only_while_moving());
-    assert!(ExerciseMode::PeekClear.is_duel());
-    assert!(!ExerciseMode::StopTap.is_duel());
-}
-
-#[test]
-fn peek_clear_hides_the_bot_from_center_and_opens_a_window_on_the_peek() {
-    let mut state = ExerciseState::new(211);
-    state.setup_mode(ExerciseMode::PeekClear, true);
-    state.start_session();
-    assert_eq!(state.targets.len(), 1);
-
-    let center = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
-    let target = state.targets[0].clone();
-    assert!(
-        !has_line_of_sight(center, target.pos, &state.walls),
-        "the central cover must hide the bot from the spawn"
-    );
-
-    let side = if target.pos.x > 0.0 { 1.0 } else { -1.0 };
-    let eye = Vec3::new(side * 3.0, PLAYER_EYE_HEIGHT, 0.0);
-    assert!(has_line_of_sight(eye, target.pos, &state.walls));
-    let opposite = Vec3::new(-side * 3.0, PLAYER_EYE_HEIGHT, 0.0);
-    assert!(
-        !has_line_of_sight(opposite, target.pos, &state.walls),
-        "peeking the wrong side must not reveal the bot"
-    );
-
-    // First frame with LOS opens the reaction window.
-    let physics = test_physics();
-    let aim = (target.pos - eye).normalize();
-    let events = state.step(0.016, eye, aim, &physics, false, false);
-    assert!(!events.hit);
-    assert_eq!(state.peek_peeks, 1);
-    let hud = state.snapshot(&physics);
-    assert_eq!(hud.peek_state, "duel");
-    assert!(hud.duel_remaining > 0.0);
-    assert!(hud.duel_remaining <= hud.duel_window);
-    // Danger starts at zero the instant LOS opens and grows with the window.
-    let danger_at_open = state.duel_danger();
-    state.step(0.05, eye, aim, &physics, false, false);
-    assert!(state.duel_danger() > danger_at_open);
-
-    // The shot resolves the peek and queues the other side.
-    let events = state.step(0.016, eye, aim, &physics, true, true);
-    assert!(events.hit);
-    assert_eq!(state.peek_wins, 1);
-    assert!(state.targets.is_empty());
-    assert!(state.hold_cooldown > 0.0);
-}
-
-#[test]
-fn peek_clear_fails_the_peek_when_the_window_expires() {
-    let mut state = ExerciseState::new(223);
-    state.setup_mode(ExerciseMode::PeekClear, true);
-    state.start_session();
-    // Pretend the round is already live so the failure is scored.
-    state.started = true;
-
-    let physics = test_physics();
-    let target = state.targets[0].clone();
-    let side = target.pos.x.signum();
-    let eye = Vec3::new(side * 3.0, PLAYER_EYE_HEIGHT, 0.0);
-    let aim = (target.pos - eye).normalize();
-
-    state.step(0.016, eye, aim, &physics, false, false);
-    assert!(state.targets[0].visible_since.is_some());
-
-    let events = state.step(PEEK_WINDOW_BASE + 0.20, eye, aim, &physics, false, false);
-    assert!(events.miss);
-    assert_eq!(state.peek_failures, 1);
-    assert_eq!(state.peek_wins, 0);
-    assert!(state.targets.is_empty());
-}
-
-#[test]
-fn stop_tap_forces_counter_strafe_and_rewards_deadzone_hits() {
-    let mut state = ExerciseState::new(229);
-    // The setting is off, but the drill forces the brake anyway.
-    state.setup_mode(ExerciseMode::StopTap, false);
-    state.start_session();
-    assert!(state.counter_strafe_active());
-
-    let target = state.targets[0].clone();
-
-    // A shot taken while strafing is penalised with spread.
-    let mut moving = test_physics();
-    for _ in 0..20 {
-        moving.step(1.0 / 60.0, KEY_D, Vec3::NEG_Z, Vec3::X, false, &[]);
+    assert!(ExerciseMode::HeadshotOnly.is_headshot_only());
+    assert!(!ExerciseMode::AimGrid.is_headshot_only());
+    // Deleted modes fall back to the safe default id.
+    for removed in [
+        "one_tap",
+        "peek_clear",
+        "stop_tap",
+        "jiggle_peek",
+        "angle_clear",
+    ] {
+        assert_eq!(ExerciseMode::from_str_id(removed), ExerciseMode::AimGrid);
     }
-    let aim = (target.pos - moving.position).normalize();
-    let events = state.step(0.001, moving.position, aim, &moving, true, true);
-    assert!(events.move_penalty);
-    assert!(!events.hit);
-
-    // Braking into the deadzone makes the same shot clean.
-    let still = test_physics();
-    let target = state.targets[0].clone();
-    let aim = (target.pos - still.position).normalize();
-    let events = state.step(0.001, still.position, aim, &still, true, true);
-    assert!(events.hit);
-    assert!(state.started);
-    assert!(state.reflex_cooldown > 0.0);
 }
 
 #[test]
@@ -1680,21 +1622,6 @@ fn strafe_track_scores_only_while_the_player_moves() {
     assert_eq!(still_score, 0, "standing still must not score");
     assert!(moved_pct > 80.0);
     assert!(still_pct < 1.0);
-}
-
-#[test]
-fn new_phase_two_modes_are_registered() {
-    for (id, mode) in [
-        ("priority_switch", ExerciseMode::PrioritySwitch),
-        ("one_tap", ExerciseMode::OneTap),
-        ("headshot_only", ExerciseMode::HeadshotOnly),
-    ] {
-        assert_eq!(ExerciseMode::from_str_id(id), mode);
-        assert_eq!(mode.as_str(), id);
-    }
-    assert!(ExerciseMode::OneTap.enforces_tap_cadence());
-    assert!(ExerciseMode::HeadshotOnly.is_headshot_only());
-    assert!(!ExerciseMode::AimGrid.enforces_tap_cadence());
 }
 
 #[test]
@@ -1749,38 +1676,7 @@ fn priority_switch_focuses_one_bot_and_fails_when_the_window_expires() {
 }
 
 #[test]
-fn one_tap_rejects_clicks_faster_than_the_cadence() {
-    let mut state = ExerciseState::new(311);
-    state.setup_mode(ExerciseMode::OneTap, true);
-    state.start_session();
-    let physics = test_physics();
-    let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
-
-    let target = state.targets[0].clone();
-    let aim = (target.pos - eye).normalize();
-    let events = state.step(0.001, eye, aim, &physics, true, true);
-    assert!(events.hit);
-    assert!(state.started);
-
-    // A second click 50 ms later is inside the 0.25 s cadence: miss, bot alive.
-    let target = state.targets[0].clone();
-    let aim = (target.pos - eye).normalize();
-    let hits_before = state.hits;
-    let events = state.step(0.05, eye, aim, &physics, true, true);
-    assert!(events.miss);
-    assert!(!events.hit);
-    assert_eq!(state.hits, hits_before);
-    assert_eq!(state.targets.len(), 1);
-
-    // Waiting out the cadence accepts the tap.
-    let target = state.targets[0].clone();
-    let aim = (target.pos - eye).normalize();
-    let events = state.step(ONE_TAP_MIN_INTERVAL, eye, aim, &physics, true, true);
-    assert!(events.hit);
-}
-
-#[test]
-fn headshot_only_body_hits_are_misses_and_the_bot_survives() {
+fn headhunter_mini_only_scores_the_small_head_sphere() {
     let mut state = ExerciseState::new(317);
     state.setup_mode(ExerciseMode::HeadshotOnly, true);
     state.start_session();
@@ -1790,124 +1686,18 @@ fn headshot_only_body_hits_are_misses_and_the_bot_survives() {
     let physics = test_physics();
     let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
     let target = state.targets[0].clone();
-    let body = target.pos - Vec3::Y * HEADSHOT_BODY_OFFSET;
-    let body_aim = (body - eye).normalize();
-    let events = state.step(0.001, eye, body_aim, &physics, true, true);
+    // There is no body: aiming below the small sphere is a plain miss.
+    let below = target.pos - Vec3::Y * (HEADSHOT_RADIUS + 0.25);
+    let below_aim = (below - eye).normalize();
+    let events = state.step(0.001, eye, below_aim, &physics, true, true);
     assert!(events.miss);
     assert!(!events.hit);
     assert_eq!(state.hits, 0);
-    assert_eq!(state.targets.len(), 1, "a body hit must not remove the bot");
+    assert_eq!(state.targets.len(), 1, "a miss must not remove the bot");
 
-    let target = state.targets[0].clone();
     let head_aim = (target.pos - eye).normalize();
     let events = state.step(0.001, eye, head_aim, &physics, true, true);
     assert!(events.hit);
     assert_eq!(state.hits, 1);
     assert_eq!(state.targets.len(), 1);
-}
-
-#[test]
-fn new_phase_three_modes_are_registered() {
-    for (id, mode) in [
-        ("jiggle_peek", ExerciseMode::JigglePeek),
-        ("angle_clear", ExerciseMode::AngleClear),
-    ] {
-        assert_eq!(ExerciseMode::from_str_id(id), mode);
-        assert_eq!(mode.as_str(), id);
-        assert!(mode.allows_movement(), "{id} must use A/D");
-        assert!(mode.forces_counter_strafe(), "{id} must enforce the brake");
-    }
-    assert!(ExerciseMode::JigglePeek.is_duel());
-}
-
-#[test]
-fn jiggle_peek_requires_hiding_between_shots() {
-    let mut state = ExerciseState::new(401);
-    state.setup_mode(ExerciseMode::JigglePeek, true);
-    state.start_session();
-    assert_eq!(state.targets.len(), 1);
-
-    let target = state.targets[0].clone();
-    let side = target.pos.x.signum();
-    let center = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
-    assert!(
-        !has_line_of_sight(center, target.pos, &state.walls),
-        "the spawn must not see the jiggle angle"
-    );
-
-    let physics = test_physics();
-    let eye = Vec3::new(side * 3.0, PLAYER_EYE_HEIGHT, 0.0);
-    let aim = (target.pos - eye).normalize();
-
-    // The first peek opens the window.
-    state.step(0.016, eye, aim, &physics, false, false);
-    assert_eq!(state.peek_peeks, 1);
-    assert_eq!(state.snapshot(&physics).peek_state, "duel");
-
-    // The shot queues the hide requirement instead of spawning instantly.
-    let events = state.step(0.016, eye, aim, &physics, true, true);
-    assert!(events.hit);
-    assert_eq!(state.peek_wins, 1);
-    assert!(state.targets.is_empty());
-    assert!(state.jiggle_hidden_required);
-    assert_eq!(state.snapshot(&physics).peek_state, "hide");
-
-    // Staying exposed keeps the next bot away.
-    state.step(0.5, eye, aim, &physics, false, false);
-    assert!(state.targets.is_empty());
-
-    // Hiding releases the requirement and the next bot appears on the same angle.
-    state.step(0.5, center, Vec3::NEG_Z, &physics, false, false);
-    assert!(!state.jiggle_hidden_required);
-    state.step(0.25, center, Vec3::NEG_Z, &physics, false, false);
-    assert_eq!(state.targets.len(), 1);
-    assert_eq!(state.targets[0].pos.x.signum(), side);
-}
-
-#[test]
-fn angle_clear_hides_bots_from_spawn_and_reaches_them_from_the_side() {
-    let mut state = ExerciseState::new(409);
-    state.setup_mode(ExerciseMode::AngleClear, true);
-    state.start_session();
-    assert_eq!(state.targets.len(), ANGLE_BOTS);
-
-    let center = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
-    for t in &state.targets {
-        assert!(
-            !has_line_of_sight(center, t.pos, &state.walls),
-            "angle clear bot visible from spawn: {:?}",
-            t.pos
-        );
-    }
-
-    let physics = test_physics();
-    let mut cleared = 0;
-    for target in state.targets.clone() {
-        let side = target.pos.x.signum();
-        let eye = Vec3::new(side * 4.2, PLAYER_EYE_HEIGHT, 0.0);
-        assert!(
-            has_line_of_sight(eye, target.pos, &state.walls),
-            "bot unreachable from its side: {:?}",
-            target.pos
-        );
-        let opposite = Vec3::new(-side * 4.2, PLAYER_EYE_HEIGHT, 0.0);
-        assert!(
-            !has_line_of_sight(opposite, target.pos, &state.walls),
-            "bot visible from the wrong side: {:?}",
-            target.pos
-        );
-
-        let aim = (target.pos - eye).normalize();
-        let events = state.step(0.001, eye, aim, &physics, true, true);
-        if events.hit {
-            cleared += 1;
-        }
-    }
-
-    assert_eq!(cleared, ANGLE_BOTS);
-    assert_eq!(
-        state.targets.len(),
-        ANGLE_BOTS,
-        "clearing an angle must keep the drill populated"
-    );
 }

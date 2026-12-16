@@ -5,19 +5,14 @@ impl ExerciseState {
         // Grow and Reflex hold a frozen field until the first hit: targets do
         // not age, grow, expire or respawn while the player is lining up the
         // opener, so the drill only starts once they actually connect.
-        if !self.started
-            && matches!(
-                self.mode,
-                ExerciseMode::Grow | ExerciseMode::Reflex | ExerciseMode::StopTap
-            )
-        {
+        if !self.started && matches!(self.mode, ExerciseMode::Grow | ExerciseMode::Reflex) {
             return;
         }
         match self.mode {
             ExerciseMode::Tracking | ExerciseMode::StrafeTrack => {
                 self.update_tracking_target(dt);
             }
-            ExerciseMode::Reflex | ExerciseMode::StopTap => {
+            ExerciseMode::Reflex => {
                 let mut expired = false;
                 for t in &mut self.targets {
                     t.age += dt;
@@ -36,19 +31,11 @@ impl ExerciseState {
                         self.score = (self.score - 50).max(0);
                         events.miss = true;
                     }
-                    self.reflex_cooldown = if self.mode == ExerciseMode::StopTap {
-                        self.rng.range(STOP_TAP_COOLDOWN_MIN, STOP_TAP_COOLDOWN_MAX)
-                    } else {
-                        self.rng.range(REFLEX_COOLDOWN_MIN, REFLEX_COOLDOWN_MAX)
-                    };
+                    self.reflex_cooldown = self.rng.range(REFLEX_COOLDOWN_MIN, REFLEX_COOLDOWN_MAX);
                 } else if self.targets.is_empty() {
                     self.reflex_cooldown -= dt;
                     if self.reflex_cooldown <= 0.0 {
-                        if self.mode == ExerciseMode::StopTap {
-                            self.spawn_stop_tap_target();
-                        } else {
-                            self.spawn_reflex_target();
-                        }
+                        self.spawn_reflex_target();
                     }
                 }
             }
@@ -156,45 +143,6 @@ impl ExerciseState {
                     }
                 }
             }
-            ExerciseMode::PeekClear => {
-                let mut first_visible = false;
-                let mut expired = false;
-                if let Some(t) = self.targets.first_mut() {
-                    t.age += dt;
-                    if t.visible_since.is_none() && has_line_of_sight(eye, t.pos, &self.walls) {
-                        t.visible_since = Some(self.clock);
-                        first_visible = true;
-                    }
-                    if let Some(since) = t.visible_since {
-                        if self.clock - since >= self.hold_window {
-                            expired = true;
-                        }
-                    }
-                }
-
-                if first_visible {
-                    self.peek_peeks += 1;
-                }
-
-                if expired {
-                    // The player peeked but did not clear the angle in time.
-                    self.targets.clear();
-                    self.hold_cooldown = self.rng.range(PEEK_COOLDOWN_MIN, PEEK_COOLDOWN_MAX);
-                    if self.started {
-                        self.shots += 1;
-                        self.misses += 1;
-                        self.streak = 0;
-                        self.score = (self.score - 50).max(0);
-                        self.peek_failures += 1;
-                        events.miss = true;
-                    }
-                } else if self.targets.is_empty() {
-                    self.hold_cooldown -= dt;
-                    if self.hold_cooldown <= 0.0 {
-                        self.spawn_peek_clear_target();
-                    }
-                }
-            }
             ExerciseMode::PrioritySwitch => {
                 // The focus timer only runs once the round is live, so lining
                 // up the opener is free.
@@ -219,60 +167,6 @@ impl ExerciseState {
                         let respawn = self.spawn_switch_target(avoid);
                         self.refresh_switch_highlight(respawn);
                         self.start_priority_window();
-                    }
-                }
-            }
-            ExerciseMode::JigglePeek => {
-                if self.jiggle_hidden_required {
-                    // The next bot waits until the player is back behind
-                    // cover: that is the jiggle rhythm the drill trains.
-                    let sign = if self.hold_side_right { 1.0 } else { -1.0 };
-                    let probe =
-                        Vec3::new(sign * JIGGLE_TARGET_X, PLAYER_EYE_HEIGHT, JIGGLE_TARGET_Z);
-                    if !has_line_of_sight(eye, probe, &self.walls) {
-                        self.jiggle_hidden_required = false;
-                        self.hold_cooldown =
-                            self.rng.range(JIGGLE_COOLDOWN_MIN, JIGGLE_COOLDOWN_MAX);
-                    }
-                } else if self.targets.is_empty() {
-                    self.hold_cooldown -= dt;
-                    if self.hold_cooldown <= 0.0 {
-                        self.spawn_jiggle_target();
-                    }
-                } else {
-                    let mut first_visible = false;
-                    let mut expired = false;
-                    if let Some(t) = self.targets.first_mut() {
-                        t.age += dt;
-                        if t.visible_since.is_none() && has_line_of_sight(eye, t.pos, &self.walls) {
-                            t.visible_since = Some(self.clock);
-                            first_visible = true;
-                        }
-                        if let Some(since) = t.visible_since {
-                            if self.clock - since >= self.hold_window {
-                                expired = true;
-                            }
-                        }
-                    }
-
-                    if first_visible {
-                        self.peek_peeks += 1;
-                    }
-
-                    if expired {
-                        // Peeked too long without shooting: the angle closes.
-                        self.targets.clear();
-                        self.jiggle_hidden_required = true;
-                        self.hold_cooldown =
-                            self.rng.range(JIGGLE_COOLDOWN_MIN, JIGGLE_COOLDOWN_MAX);
-                        if self.started {
-                            self.shots += 1;
-                            self.misses += 1;
-                            self.streak = 0;
-                            self.score = (self.score - 50).max(0);
-                            self.peek_failures += 1;
-                            events.miss = true;
-                        }
                     }
                 }
             }
