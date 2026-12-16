@@ -56,6 +56,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Switching: the guide value turns red while the crosshair is off the line. */
+.hud-value.is-off-line {
+  color: var(--accent);
+}
+
 /* Strafe / Counter-Strafe Deadzone HUD */
 .strafe-hud {
   position: fixed;

@@ -334,7 +334,13 @@ impl GlRenderer {
                 if let Some(trace) = state.switch_trace {
                     let progress = (trace.age / SWITCH_TRACE_TTL).clamp(0.0, 1.0);
                     let alpha = 1.0 - progress;
-                    let color = target_highlight(state.target_color);
+                    // Off the corridor the guide turns red: it is the cue that
+                    // the current sweep is losing points.
+                    let color = if state.switch_guide_off() {
+                        Vec3::new(1.0, 0.24, 0.30)
+                    } else {
+                        target_highlight(state.target_color)
+                    };
                     gl.enable(glow::BLEND);
                     gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
                     gl.depth_mask(false);

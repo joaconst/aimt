@@ -200,9 +200,11 @@ impl ExerciseState {
                     let respawn_slot = self.spawn_switch_target(removed.grid_slot);
                     // The trace runs from the bot the player just cleared to
                     // the one that becomes hittable, so the flick path is
-                    // readable for a fraction of a second.
+                    // readable for a fraction of a second. It doubles as the
+                    // guide the crosshair must follow.
                     if let Some(to) = self.refresh_switch_highlight(respawn_slot) {
                         self.switch_trace = Some(SwitchTrace { from, to, age: 0.0 });
+                        self.reset_switch_guide_flick();
                     }
                 }
                 ExerciseMode::Bounce => self.spawn_bounce_target(),

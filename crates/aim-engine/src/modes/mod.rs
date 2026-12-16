@@ -110,6 +110,15 @@ const SWITCH_CENTER_Y: f32 = 2.0;
 /// on screen. Short enough to read as a switch cue, not as a persistent laser.
 pub(crate) const SWITCH_TRACE_TTL: f32 = 0.25;
 
+/// Switching guide: the tracer also marks the corridor the flick is meant to
+/// follow. While the guide is on screen, sweeping the crosshair outside this
+/// angular band costs points; staying inside builds the "línea guía" stat.
+pub(crate) const SWITCH_GUIDE_TOLERANCE_DEG: f32 = 2.5;
+/// Points lost per second spent off the guide.
+const SWITCH_GUIDE_DRAIN_PER_S: f32 = 120.0;
+/// Hard cap per flick: leaving the line never costs more than a clean hit.
+const SWITCH_GUIDE_MAX_PENALTY: f32 = 30.0;
+
 /// Bounce: balls bouncing under gravity, clicked mid-flight.
 const BOUNCE_TARGETS: usize = 4;
 const BOUNCE_RADIUS_MIN: f32 = 0.20;
@@ -496,6 +505,10 @@ pub struct HudSnapshot {
     pub peeks: u32,
     pub peek_wins: u32,
     pub peek_failures: u32,
+    /// Switching guide: share of guide time spent inside the corridor.
+    pub guide_pct: f32,
+    /// Switching guide: true while the crosshair is outside the corridor.
+    pub guide_off: bool,
 }
 
 /// Fast deterministic PRNG for target spawns and spread sampling.
@@ -606,6 +619,16 @@ pub struct ExerciseState {
     switch_recent_slots: [Option<usize>; 2],
     /// Switching: transient flick guide after the focus moves.
     pub(crate) switch_trace: Option<SwitchTrace>,
+    /// Switching guide: seconds spent on the guide across the round, and the
+    /// total time the guide was on screen. Their ratio is the "línea guía" stat.
+    switch_guide_on_time: f32,
+    switch_guide_total_time: f32,
+    /// Switching guide: fractional points pending from the current flick.
+    switch_guide_acc: f32,
+    /// Switching guide: points already charged for the current flick (capped).
+    switch_guide_penalty: f32,
+    /// Switching guide: true while the crosshair sits outside the corridor.
+    switch_guide_off: bool,
     /// Priority Switch: seconds left on the highlighted bot.
     priority_left: f32,
     /// Priority Switch: length of the current focus window.
@@ -667,6 +690,11 @@ impl ExerciseState {
             micro_center: Vec3::new(MICRO_CLUSTER_X, MICRO_CLUSTER_Y, MICRO_CLUSTER_Z),
             switch_recent_slots: [None, None],
             switch_trace: None,
+            switch_guide_on_time: 0.0,
+            switch_guide_total_time: 0.0,
+            switch_guide_acc: 0.0,
+            switch_guide_penalty: 0.0,
+            switch_guide_off: false,
             priority_left: PRIORITY_WINDOW_BASE,
             priority_window: PRIORITY_WINDOW_BASE,
             last_shot_at: -10.0,
@@ -744,6 +772,11 @@ impl ExerciseState {
         self.micro_center = Vec3::new(MICRO_CLUSTER_X, MICRO_CLUSTER_Y, MICRO_CLUSTER_Z);
         self.switch_recent_slots = [None, None];
         self.switch_trace = None;
+        self.switch_guide_on_time = 0.0;
+        self.switch_guide_total_time = 0.0;
+        self.switch_guide_acc = 0.0;
+        self.switch_guide_penalty = 0.0;
+        self.switch_guide_off = false;
         self.priority_left = PRIORITY_WINDOW_BASE;
         self.priority_window = PRIORITY_WINDOW_BASE;
         self.last_shot_at = -10.0;
@@ -840,6 +873,8 @@ impl ExerciseState {
             trace.age += dt;
             if trace.age >= SWITCH_TRACE_TTL {
                 self.switch_trace = None;
+                // No guide on screen: nothing left to be "off" of.
+                self.switch_guide_off = false;
             }
         }
         if self.started {
@@ -851,6 +886,10 @@ impl ExerciseState {
                 events.session_finished = true;
                 return events;
             }
+        }
+
+        if self.mode == ExerciseMode::Switching && self.switch_trace.is_some() {
+            self.update_switch_guide(dt, eye, aim_dir);
         }
 
         self.update_targets(dt, eye, &mut events);
@@ -944,7 +983,18 @@ impl ExerciseState {
             peeks: self.peek_peeks,
             peek_wins: self.peek_wins,
             peek_failures: self.peek_failures,
+            guide_pct: if self.switch_guide_total_time > 0.01 {
+                (self.switch_guide_on_time / self.switch_guide_total_time * 100.0).clamp(0.0, 100.0)
+            } else {
+                0.0
+            },
+            guide_off: self.mode == ExerciseMode::Switching && self.switch_guide_off,
         }
+    }
+
+    /// Switching guide: true while the crosshair sits outside the flick corridor.
+    pub fn switch_guide_off(&self) -> bool {
+        self.switch_guide_off
     }
 
     /// The exposed enemy and the length of its reaction window, for the duel

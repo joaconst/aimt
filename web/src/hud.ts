@@ -28,6 +28,10 @@ export function createHudController(crosshair: CrosshairOverlay): HudController 
       hudScore.textContent = String(hud.score);
       hudAcc.textContent = `${hud.accuracy_pct.toFixed(0)}%`;
 
+      // Only Switching charges for leaving the flick corridor, so only it
+      // paints the extra value red when the crosshair drifts off the line.
+      hudExtra.classList.toggle("is-off-line", hud.mode === "switching" && hud.guide_off);
+
       if (
         hud.mode === "reflex" ||
         hud.mode === "hold" ||
@@ -44,6 +48,9 @@ export function createHudController(crosshair: CrosshairOverlay): HudController 
       } else if (hud.mode === "priority_switch") {
         hudExtraLabel.textContent = "FOCOS";
         hudExtra.textContent = String(hud.peek_wins);
+      } else if (hud.mode === "switching") {
+        hudExtraLabel.textContent = "LÍNEA";
+        hudExtra.textContent = `${hud.guide_pct.toFixed(0)}%`;
       } else {
         hudExtraLabel.textContent = "RACHA";
         hudExtra.textContent = String(hud.streak);

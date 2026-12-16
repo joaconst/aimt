@@ -24,6 +24,8 @@ export interface HudSnapshot {
   peeks: number;
   peek_wins: number;
   peek_failures: number;
+  guide_pct: number;
+  guide_off: boolean;
 }
 
 export interface TickResult {

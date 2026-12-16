@@ -1206,6 +1206,172 @@ fn switching_trace_links_cleared_target_to_the_new_highlight_and_fades() {
     assert!(state.switch_trace.is_none());
 }
 
+/// Clears the highlighted Switching bot and returns the guide endpoints plus
+/// the eye position.
+fn switch_flick(state: &mut ExerciseState, seed: u64) -> (Vec3, Vec3, Vec3) {
+    let physics = test_physics();
+    let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+    let target = state
+        .targets
+        .iter()
+        .find(|target| target.is_highlighted)
+        .expect("one highlighted target")
+        .clone();
+    let aim = (target.pos - eye).normalize();
+    let events = state.step(0.016, eye, aim, &physics, true, true);
+    assert!(events.hit, "seed {seed}: the highlighted bot must die");
+    let trace = state.switch_trace.expect("the hit leaves a guide");
+    (trace.from, trace.to, eye)
+}
+
+/// Aim direction exactly on the guide arc.
+fn aim_on_guide(from: Vec3, to: Vec3, eye: Vec3) -> Vec3 {
+    let mid = (from - eye).normalize() + (to - eye).normalize();
+    mid.normalize()
+}
+
+/// Aim direction ten degrees off the guide arc.
+fn aim_off_guide(from: Vec3, to: Vec3, eye: Vec3) -> Vec3 {
+    let u = (from - eye).normalize();
+    let v = (to - eye).normalize();
+    let mid = (u + v).normalize();
+    let normal = u.cross(v).normalize();
+    (mid + normal * 10.0f32.to_radians().tan()).normalize()
+}
+
+#[test]
+fn switching_guide_rewards_following_the_line() {
+    let mut state = ExerciseState::new(401);
+    state.setup_mode(ExerciseMode::Switching, true);
+    state.start_session();
+
+    let (from, to, eye) = switch_flick(&mut state, 401);
+    let aim = aim_on_guide(from, to, eye);
+    let score_after_hit = state.score;
+
+    let physics = test_physics();
+    for _ in 0..3 {
+        state.step(0.08, eye, aim, &physics, false, false);
+    }
+
+    let hud = state.snapshot(&physics);
+    assert_eq!(state.score, score_after_hit, "on-line flicks cost nothing");
+    assert!(!hud.guide_off);
+    assert!(
+        hud.guide_pct > 99.0,
+        "following the line should read as 100%: {}",
+        hud.guide_pct
+    );
+}
+
+#[test]
+fn switching_guide_drains_points_when_leaving_the_line() {
+    let mut state = ExerciseState::new(402);
+    state.setup_mode(ExerciseMode::Switching, true);
+    state.start_session();
+
+    let (from, to, eye) = switch_flick(&mut state, 402);
+    let aim = aim_off_guide(from, to, eye);
+    let before = state.score;
+
+    let physics = test_physics();
+    for _ in 0..10 {
+        state.step(0.02, eye, aim, &physics, false, false);
+    }
+
+    let hud = state.snapshot(&physics);
+    assert!(hud.guide_off, "10 degrees off must flag the line as lost");
+    assert_eq!(hud.guide_pct, 0.0);
+    let lost = before - state.score;
+    assert!(
+        (18..=26).contains(&lost),
+        "0.2 s off-line at 120 pts/s should cost ~24 points, lost {lost}"
+    );
+}
+
+#[test]
+fn switching_guide_penalty_is_capped_per_flick_and_stops_at_expiry() {
+    let mut state = ExerciseState::new(403);
+    state.setup_mode(ExerciseMode::Switching, true);
+    state.start_session();
+
+    let (from, to, eye) = switch_flick(&mut state, 403);
+    let aim = aim_off_guide(from, to, eye);
+    let before = state.score;
+
+    let physics = test_physics();
+    // 0.5 s of leaving the line: the trace only lives 0.25 s, so the flick can
+    // never cost more than the cap.
+    for _ in 0..25 {
+        state.step(0.02, eye, aim, &physics, false, false);
+    }
+    let lost = before - state.score;
+    assert!(
+        lost <= SWITCH_GUIDE_MAX_PENALTY as i32 + 1,
+        "a single flick must not cost more than the cap, lost {lost}"
+    );
+
+    state.step(0.1, eye, aim, &physics, false, false);
+    let after_expiry = state.score;
+    assert!(
+        !state.snapshot(&physics).guide_off,
+        "the red off-line cue must clear with the guide"
+    );
+    state.step(0.5, eye, aim, &physics, false, false);
+    assert_eq!(
+        state.score, after_expiry,
+        "once the guide is gone, looking away is free"
+    );
+}
+
+#[test]
+fn switching_guide_penalty_is_refresh_rate_independent() {
+    fn run(seed: u64, steps: usize, dt: f32) -> i32 {
+        let mut state = ExerciseState::new(seed);
+        state.setup_mode(ExerciseMode::Switching, true);
+        state.start_session();
+        let (from, to, eye) = switch_flick(&mut state, seed);
+        let aim = aim_off_guide(from, to, eye);
+        let before = state.score;
+        let physics = test_physics();
+        for _ in 0..steps {
+            state.step(dt, eye, aim, &physics, false, false);
+        }
+        before - state.score
+    }
+
+    let lost_60 = run(404, 15, 1.0 / 60.0);
+    let lost_240 = run(404, 60, 1.0 / 240.0);
+    assert!(
+        (lost_60 - lost_240).abs() <= 2,
+        "penalty should not depend on refresh rate: 60Hz={lost_60}, 240Hz={lost_240}"
+    );
+}
+
+#[test]
+fn priority_switch_keeps_the_trace_without_the_guide_penalty() {
+    let mut state = ExerciseState::new(405);
+    state.setup_mode(ExerciseMode::PrioritySwitch, true);
+    state.start_session();
+
+    let (from, to, eye) = switch_flick(&mut state, 405);
+    let aim = aim_off_guide(from, to, eye);
+    let before = state.score;
+
+    let physics = test_physics();
+    for _ in 0..10 {
+        state.step(0.02, eye, aim, &physics, false, false);
+    }
+
+    let hud = state.snapshot(&physics);
+    assert_eq!(
+        state.score, before,
+        "Priority Switch must not charge for leaving the line"
+    );
+    assert!(!hud.guide_off);
+    assert_eq!(hud.guide_pct, 0.0);
+}
+
 #[test]
 fn reactive_track_scores_and_changes_direction() {
     let mut state = ExerciseState::new(109);

@@ -100,8 +100,11 @@ export function renderSummary(hud: HudSnapshot, menuDuration = hud.duration): vo
     hud.mode === "peek_clear" ||
     hud.mode === "priority_switch" ||
     hud.mode === "jiggle_peek";
-  sumPeekLine.classList.toggle("hidden", !isHold);
-  if (isHold) {
+  const isSwitching = hud.mode === "switching";
+  sumPeekLine.classList.toggle("hidden", !isHold && !isSwitching);
+  if (isSwitching) {
+    sumPeekLine.textContent = `Línea guía: ${hud.guide_pct.toFixed(1)}%`;
+  } else if (isHold) {
     sumPeekLine.textContent = `Apariciones: ${hud.peeks} · Resueltas: ${hud.peek_wins} · Fallos: ${hud.peek_failures}`;
   }
 
