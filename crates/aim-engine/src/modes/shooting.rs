@@ -9,6 +9,9 @@ impl ExerciseState {
         events: &mut FrameEvents,
     ) {
         events.shot_fired = true;
+        // One Tap uses this to reject clicks faster than the cadence. It is
+        // stamped before resolving the shot so a miss still counts as a tap.
+        self.last_shot_at = self.clock;
 
         let accurate = physics.is_counter_strafe_accurate();
 
@@ -35,9 +38,36 @@ impl ExerciseState {
             }
         }
 
+        // Headshot Only: the sphere is the head, and a proxy sphere below it
+        // stands in for the body. A body hit eats the bullet as a miss but
+        // leaves the bot alive, so only clean headshots score.
+        let mut body_hit = false;
+        if self.mode.is_headshot_only() {
+            let mut body_dist = if best_idx.is_some() {
+                best_dist
+            } else {
+                wall_hit_dist.unwrap_or(f32::INFINITY)
+            };
+            for t in &self.targets {
+                let body = t.pos - Vec3::Y * HEADSHOT_BODY_OFFSET;
+                if let Some(d) = intersect_ray_sphere(eye, shot_dir, body, HEADSHOT_BODY_RADIUS) {
+                    if d < body_dist {
+                        body_dist = d;
+                        body_hit = true;
+                    }
+                }
+            }
+            if body_hit {
+                best_idx = None;
+            }
+        }
+
         // Switching only accepts the highlighted target: hitting another bot
         // is a real miss, otherwise the mode would just be another Gridshot.
-        if self.mode == ExerciseMode::Switching {
+        if matches!(
+            self.mode,
+            ExerciseMode::Switching | ExerciseMode::PrioritySwitch
+        ) {
             if let Some(idx) = best_idx {
                 if !self.targets[idx].is_highlighted {
                     best_idx = None;
@@ -88,6 +118,13 @@ impl ExerciseState {
                         80
                     }
                 }
+                ExerciseMode::PrioritySwitch => {
+                    let window = self.priority_window.max(0.01);
+                    let remaining = (self.priority_left / window).clamp(0.0, 1.0);
+                    (100.0 + 120.0 * remaining).round() as i32
+                }
+                ExerciseMode::OneTap => 120,
+                ExerciseMode::HeadshotOnly => 160,
                 ExerciseMode::Dynamic => {
                     let ttl = removed
                         .ttl
@@ -127,7 +164,7 @@ impl ExerciseState {
                 ExerciseMode::AimMicro => {
                     self.spawn_grid_target(0.21, 3.2, 1.5, -16.0, 4, 3, 1.85, removed.grid_slot)
                 }
-                ExerciseMode::Headhunter => self.spawn_headhunter_target(),
+                ExerciseMode::Headhunter => self.spawn_headhunter_target(0.30),
                 ExerciseMode::Variety => {
                     // Ramp up to the cap, then keep the screen populated.
                     let to_spawn = if self.targets.len() + 1 < VARIETY_MAX_ALIVE {
@@ -186,6 +223,20 @@ impl ExerciseState {
                         self.rng.range(STOP_TAP_COOLDOWN_MIN, STOP_TAP_COOLDOWN_MAX);
                 }
                 ExerciseMode::StrafeTrack => {}
+                ExerciseMode::PrioritySwitch => {
+                    self.peek_wins += 1;
+                    let respawn_slot = self.spawn_switch_target(removed.grid_slot);
+                    if let Some(to) = self.refresh_switch_highlight(respawn_slot) {
+                        self.switch_trace = Some(SwitchTrace {
+                            from: removed.pos,
+                            to,
+                            age: 0.0,
+                        });
+                    }
+                    self.start_priority_window();
+                }
+                ExerciseMode::OneTap => self.spawn_headhunter_target(0.30),
+                ExerciseMode::HeadshotOnly => self.spawn_headhunter_target(HEADSHOT_RADIUS),
             }
         } else {
             if self.started {
@@ -198,12 +249,28 @@ impl ExerciseState {
                 self.score = (self.score - 25).max(0);
             }
             events.miss = true;
-            if let Some(wd) = wall_hit_dist {
-                self.impacts.push(ImpactMarker {
-                    pos: eye + shot_dir * wd,
-                    ttl: 0.35,
-                });
+            if !body_hit {
+                if let Some(wd) = wall_hit_dist {
+                    self.impacts.push(ImpactMarker {
+                        pos: eye + shot_dir * wd,
+                        ttl: 0.35,
+                    });
+                }
             }
+        }
+    }
+
+    /// One Tap: a click inside the cadence window is rejected as a miss. It
+    /// deliberately leaves `last_shot_at` untouched, so mashing the button
+    /// keeps landing inside the window instead of resetting it.
+    pub(super) fn register_tap_penalty(&mut self, events: &mut FrameEvents) {
+        events.shot_fired = true;
+        events.miss = true;
+        if self.started {
+            self.shots += 1;
+            self.misses += 1;
+            self.streak = 0;
+            self.score = (self.score - 25).max(0);
         }
     }
 

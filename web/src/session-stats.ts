@@ -34,6 +34,14 @@ export function extraStat(mode: string): StatDescriptor {
       lowerIsBetter: false,
     };
   }
+  if (mode === "priority_switch") {
+    return {
+      label: "Focos resueltos",
+      short: "Focos",
+      format: int,
+      lowerIsBetter: false,
+    };
+  }
   return {
     label: "Mejor racha",
     short: "Racha",
@@ -49,6 +57,9 @@ export function extraValue(hud: HudSnapshot): number | null {
   }
   if (hud.mode === "ad_strafe" || hud.mode === "stop_tap") {
     return hud.counter_strafe_pct;
+  }
+  if (hud.mode === "priority_switch") {
+    return hud.peek_wins;
   }
   return hud.best_streak;
 }

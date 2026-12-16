@@ -40,6 +40,9 @@ export function createHudController(crosshair: CrosshairOverlay): HudController 
       } else if (isTrackingMode(hud.mode)) {
         hudExtraLabel.textContent = "EN OBJETIVO";
         hudExtra.textContent = `${hud.tracking_pct.toFixed(0)}%`;
+      } else if (hud.mode === "priority_switch") {
+        hudExtraLabel.textContent = "FOCOS";
+        hudExtra.textContent = String(hud.peek_wins);
       } else {
         hudExtraLabel.textContent = "RACHA";
         hudExtra.textContent = String(hud.streak);

@@ -32,6 +32,18 @@ export const MODE_META: Record<string, ModeMeta> = {
     category: "static",
     description: "Un objetivo por vez a altura de cabeza.",
   },
+  one_tap: {
+    label: "One Tap",
+    category: "static",
+    description: "Un tiro por objetivo: esperá el cadence y tocá una vez.",
+    isNew: true,
+  },
+  headshot_only: {
+    label: "Headshot Only",
+    category: "static",
+    description: "Solo la cabeza cuenta: el cuerpo come bala y no mata.",
+    isNew: true,
+  },
   aim_micro: {
     label: "Micro-Flick",
     category: "static",
@@ -76,6 +88,12 @@ export const MODE_META: Record<string, ModeMeta> = {
     label: "Switching",
     category: "dynamic",
     description: "Solo el resaltado cuenta. Cambiá de objetivo.",
+  },
+  priority_switch: {
+    label: "Priority Switch",
+    category: "dynamic",
+    description: "El resaltado tiene reloj: limpialo antes de que escape.",
+    isNew: true,
   },
   tracking: {
     label: "Tracking",

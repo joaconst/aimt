@@ -85,6 +85,24 @@ impl ExerciseState {
         let _ = self.refresh_switch_highlight(None);
     }
 
+    /// Priority Switch: opens a fresh reaction window for the highlighted bot.
+    /// The window shrinks as the player resolves focuses, so the drill ramps up.
+    pub(super) fn start_priority_window(&mut self) {
+        let window = (PRIORITY_WINDOW_BASE - self.peek_wins as f32 * PRIORITY_WINDOW_STEP)
+            .max(PRIORITY_WINDOW_MIN)
+            + self
+                .rng
+                .range(-PRIORITY_WINDOW_JITTER, PRIORITY_WINDOW_JITTER);
+        self.priority_window = window.max(PRIORITY_WINDOW_MIN);
+        self.priority_left = self.priority_window;
+    }
+
+    /// Priority Switch: builds the Switching field and focuses the first bot.
+    pub(super) fn begin_priority_switch(&mut self) {
+        self.begin_switching();
+        self.start_priority_window();
+    }
+
     /// Marks exactly one living target as the one that must be shot next.
     /// `avoid_slot` keeps the freshly respawned bot from stealing the focus.
     /// Returns the highlighted target's position so the caller can draw the

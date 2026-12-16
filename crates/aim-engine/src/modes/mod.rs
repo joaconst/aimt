@@ -211,6 +211,23 @@ const STRAFE_TRACK_MAX_X: f32 = 4.0;
 /// Speed ratio above which Strafe Track counts the player as moving.
 pub const STRAFE_TRACK_MIN_RATIO: f32 = 0.22;
 
+/// Priority Switch: the Switching layout with a timer on the highlighted bot.
+/// If the player does not clear it in time, it escapes and a new focus appears.
+const PRIORITY_WINDOW_BASE: f32 = 1.10;
+const PRIORITY_WINDOW_MIN: f32 = 0.60;
+const PRIORITY_WINDOW_STEP: f32 = 0.03;
+const PRIORITY_WINDOW_JITTER: f32 = 0.06;
+
+/// One Tap: minimum time between accepted shots. Faster clicks are misses and
+/// leave the bot alive, so the drill teaches a deliberate cadence.
+const ONE_TAP_MIN_INTERVAL: f32 = 0.25;
+
+/// Headshot Only: the sphere is the head and the body is a proxy below it, so
+/// a body hit counts as a miss but leaves the bot alive.
+pub const HEADSHOT_RADIUS: f32 = 0.17;
+pub const HEADSHOT_BODY_OFFSET: f32 = 0.42;
+pub const HEADSHOT_BODY_RADIUS: f32 = 0.32;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExerciseMode {
@@ -233,6 +250,9 @@ pub enum ExerciseMode {
     PeekClear,
     StopTap,
     StrafeTrack,
+    PrioritySwitch,
+    OneTap,
+    HeadshotOnly,
 }
 
 /// Phases of a single Angle Hold enemy: waiting behind cover, crossing the
@@ -265,6 +285,9 @@ impl ExerciseMode {
             "peek_clear" => Self::PeekClear,
             "stop_tap" => Self::StopTap,
             "strafe_track" => Self::StrafeTrack,
+            "priority_switch" => Self::PrioritySwitch,
+            "one_tap" => Self::OneTap,
+            "headshot_only" => Self::HeadshotOnly,
             _ => Self::AimGrid,
         }
     }
@@ -290,6 +313,9 @@ impl ExerciseMode {
             Self::PeekClear => "peek_clear",
             Self::StopTap => "stop_tap",
             Self::StrafeTrack => "strafe_track",
+            Self::PrioritySwitch => "priority_switch",
+            Self::OneTap => "one_tap",
+            Self::HeadshotOnly => "headshot_only",
         }
     }
 
@@ -324,6 +350,16 @@ impl ExerciseMode {
     /// Modes built around a single exposed enemy with a live reaction window.
     pub fn is_duel(&self) -> bool {
         matches!(self, Self::Hold | Self::PeekClear)
+    }
+
+    /// Modes that reject a click faster than the tap cadence.
+    pub fn enforces_tap_cadence(&self) -> bool {
+        matches!(self, Self::OneTap)
+    }
+
+    /// Modes where only a head hit counts and the body is a live miss.
+    pub fn is_headshot_only(&self) -> bool {
+        matches!(self, Self::HeadshotOnly)
     }
 }
 
@@ -522,6 +558,12 @@ pub struct ExerciseState {
     switch_recent_slots: [Option<usize>; 2],
     /// Switching: transient flick guide after the focus moves.
     pub(crate) switch_trace: Option<SwitchTrace>,
+    /// Priority Switch: seconds left on the highlighted bot.
+    priority_left: f32,
+    /// Priority Switch: length of the current focus window.
+    priority_window: f32,
+    /// One Tap: clock time of the last accepted shot.
+    last_shot_at: f32,
 }
 
 impl ExerciseState {
@@ -574,6 +616,9 @@ impl ExerciseState {
             micro_center: Vec3::new(MICRO_CLUSTER_X, MICRO_CLUSTER_Y, MICRO_CLUSTER_Z),
             switch_recent_slots: [None, None],
             switch_trace: None,
+            priority_left: PRIORITY_WINDOW_BASE,
+            priority_window: PRIORITY_WINDOW_BASE,
+            last_shot_at: -10.0,
         };
         s.setup_mode(ExerciseMode::AimGrid, true);
         s
@@ -647,6 +692,9 @@ impl ExerciseState {
         self.micro_center = Vec3::new(MICRO_CLUSTER_X, MICRO_CLUSTER_Y, MICRO_CLUSTER_Z);
         self.switch_recent_slots = [None, None];
         self.switch_trace = None;
+        self.priority_left = PRIORITY_WINDOW_BASE;
+        self.priority_window = PRIORITY_WINDOW_BASE;
+        self.last_shot_at = -10.0;
 
         self.build_arena_geometry();
         self.spawn_initial_targets();
@@ -739,7 +787,15 @@ impl ExerciseState {
         if self.mode.is_tracking() {
             self.step_tracking(dt, eye, aim_dir, physics, mouse_down, &mut events);
         } else if mouse_just_pressed {
-            self.handle_single_shot(eye, aim_dir, physics, &mut events);
+            // One Tap: a click inside the cadence window is a real miss, so
+            // spamming the button never beats a deliberate tap.
+            let too_fast = self.mode.enforces_tap_cadence()
+                && self.clock - self.last_shot_at < ONE_TAP_MIN_INTERVAL;
+            if too_fast {
+                self.register_tap_penalty(&mut events);
+            } else {
+                self.handle_single_shot(eye, aim_dir, physics, &mut events);
+            }
         }
 
         events
@@ -816,15 +872,21 @@ impl ExerciseState {
     }
 
     /// The exposed enemy and the length of its reaction window, for the duel
-    /// HUD and the target tint. Shared by Angle Hold and Peek & Clear.
+    /// HUD and the target tint. Angle Hold and Peek & Clear expose it through
+    /// line of sight; Priority Switch runs it on the highlighted bot.
     pub fn duel_window_state(&self) -> Option<(f32, f32)> {
-        if !self.mode.is_duel() {
-            return None;
+        match self.mode {
+            ExerciseMode::Hold | ExerciseMode::PeekClear => self
+                .targets
+                .first()
+                .and_then(|t| t.visible_since)
+                .map(|since| (since, self.hold_window)),
+            ExerciseMode::PrioritySwitch if self.started => Some((
+                self.clock - (self.priority_window - self.priority_left),
+                self.priority_window,
+            )),
+            _ => None,
         }
-        self.targets
-            .first()
-            .and_then(|t| t.visible_since)
-            .map(|since| (since, self.hold_window))
     }
 
     /// Duel modes: 0.0 while the enemy is safe, 1.0 when its reaction window

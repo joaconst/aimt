@@ -1515,3 +1515,127 @@ fn strafe_track_scores_only_while_the_player_moves() {
     assert!(moved_pct > 80.0);
     assert!(still_pct < 1.0);
 }
+
+#[test]
+fn new_phase_two_modes_are_registered() {
+    for (id, mode) in [
+        ("priority_switch", ExerciseMode::PrioritySwitch),
+        ("one_tap", ExerciseMode::OneTap),
+        ("headshot_only", ExerciseMode::HeadshotOnly),
+    ] {
+        assert_eq!(ExerciseMode::from_str_id(id), mode);
+        assert_eq!(mode.as_str(), id);
+    }
+    assert!(ExerciseMode::OneTap.enforces_tap_cadence());
+    assert!(ExerciseMode::HeadshotOnly.is_headshot_only());
+    assert!(!ExerciseMode::AimGrid.enforces_tap_cadence());
+}
+
+#[test]
+fn priority_switch_focuses_one_bot_and_fails_when_the_window_expires() {
+    let mut state = ExerciseState::new(307);
+    state.setup_mode(ExerciseMode::PrioritySwitch, true);
+    state.start_session();
+    assert_eq!(state.targets.len(), SWITCH_TARGETS);
+    assert_eq!(state.targets.iter().filter(|t| t.is_highlighted).count(), 1);
+
+    let physics = test_physics();
+    let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+
+    // Before the first hit the focus window does not run.
+    let events = state.step(
+        PRIORITY_WINDOW_BASE + 1.0,
+        eye,
+        Vec3::NEG_Z,
+        &physics,
+        false,
+        false,
+    );
+    assert!(!events.miss);
+    assert_eq!(state.peek_failures, 0);
+    assert_eq!(state.targets.len(), SWITCH_TARGETS);
+    assert!(state.snapshot(&physics).peek_state.is_empty());
+
+    // The first clean hit starts the round and schedules a new focus.
+    let focused = state
+        .targets
+        .iter()
+        .find(|t| t.is_highlighted)
+        .unwrap()
+        .clone();
+    let aim = (focused.pos - eye).normalize();
+    let events = state.step(0.001, eye, aim, &physics, true, true);
+    assert!(events.hit);
+    assert_eq!(state.peek_wins, 1);
+    assert_eq!(state.targets.iter().filter(|t| t.is_highlighted).count(), 1);
+    assert!(state.priority_left > 0.0);
+    let hud = state.snapshot(&physics);
+    assert_eq!(hud.peek_state, "duel");
+    assert!(hud.duel_remaining > 0.0);
+
+    // Letting the next window expire is a failure with a fresh focus.
+    let before = state.peek_failures;
+    let events = state.step(PRIORITY_WINDOW_BASE + 1.0, eye, aim, &physics, false, false);
+    assert!(events.miss);
+    assert_eq!(state.peek_failures, before + 1);
+    assert_eq!(state.targets.len(), SWITCH_TARGETS);
+    assert_eq!(state.targets.iter().filter(|t| t.is_highlighted).count(), 1);
+}
+
+#[test]
+fn one_tap_rejects_clicks_faster_than_the_cadence() {
+    let mut state = ExerciseState::new(311);
+    state.setup_mode(ExerciseMode::OneTap, true);
+    state.start_session();
+    let physics = test_physics();
+    let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+
+    let target = state.targets[0].clone();
+    let aim = (target.pos - eye).normalize();
+    let events = state.step(0.001, eye, aim, &physics, true, true);
+    assert!(events.hit);
+    assert!(state.started);
+
+    // A second click 50 ms later is inside the 0.25 s cadence: miss, bot alive.
+    let target = state.targets[0].clone();
+    let aim = (target.pos - eye).normalize();
+    let hits_before = state.hits;
+    let events = state.step(0.05, eye, aim, &physics, true, true);
+    assert!(events.miss);
+    assert!(!events.hit);
+    assert_eq!(state.hits, hits_before);
+    assert_eq!(state.targets.len(), 1);
+
+    // Waiting out the cadence accepts the tap.
+    let target = state.targets[0].clone();
+    let aim = (target.pos - eye).normalize();
+    let events = state.step(ONE_TAP_MIN_INTERVAL, eye, aim, &physics, true, true);
+    assert!(events.hit);
+}
+
+#[test]
+fn headshot_only_body_hits_are_misses_and_the_bot_survives() {
+    let mut state = ExerciseState::new(317);
+    state.setup_mode(ExerciseMode::HeadshotOnly, true);
+    state.start_session();
+    assert_eq!(state.targets.len(), 1);
+    assert!((state.targets[0].radius - HEADSHOT_RADIUS).abs() < 1e-6);
+
+    let physics = test_physics();
+    let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+    let target = state.targets[0].clone();
+    let body = target.pos - Vec3::Y * HEADSHOT_BODY_OFFSET;
+    let body_aim = (body - eye).normalize();
+    let events = state.step(0.001, eye, body_aim, &physics, true, true);
+    assert!(events.miss);
+    assert!(!events.hit);
+    assert_eq!(state.hits, 0);
+    assert_eq!(state.targets.len(), 1, "a body hit must not remove the bot");
+
+    let target = state.targets[0].clone();
+    let head_aim = (target.pos - eye).normalize();
+    let events = state.step(0.001, eye, head_aim, &physics, true, true);
+    assert!(events.hit);
+    assert_eq!(state.hits, 1);
+    assert_eq!(state.targets.len(), 1);
+}

@@ -26,7 +26,7 @@ impl ExerciseState {
                 }
             }
             ExerciseMode::Headhunter => {
-                self.spawn_headhunter_target();
+                self.spawn_headhunter_target(0.30);
             }
             ExerciseMode::Variety => {
                 for _ in 0..VARIETY_INITIAL {
@@ -92,6 +92,15 @@ impl ExerciseState {
             }
             ExerciseMode::StrafeTrack => {
                 self.spawn_strafe_track_target();
+            }
+            ExerciseMode::PrioritySwitch => {
+                self.begin_priority_switch();
+            }
+            ExerciseMode::OneTap => {
+                self.spawn_headhunter_target(0.30);
+            }
+            ExerciseMode::HeadshotOnly => {
+                self.spawn_headhunter_target(HEADSHOT_RADIUS);
             }
         }
     }
@@ -162,7 +171,7 @@ impl ExerciseState {
 
     /// Spawns a single head-height target on a horizontal line, never repeating
     /// the previous slot so consecutive flicks always travel some distance.
-    pub(super) fn spawn_headhunter_target(&mut self) {
+    pub(super) fn spawn_headhunter_target(&mut self, radius: f32) {
         const SLOTS: usize = 9;
         let slot = match self.headhunter_slot {
             Some(last) => {
@@ -181,7 +190,7 @@ impl ExerciseState {
         self.targets.push(Target {
             pos,
             vel: Vec3::ZERO,
-            radius: 0.30,
+            radius,
             age: 0.0,
             ttl: None,
             grid_slot: Some(slot),

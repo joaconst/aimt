@@ -195,6 +195,33 @@ impl ExerciseState {
                     }
                 }
             }
+            ExerciseMode::PrioritySwitch => {
+                // The focus timer only runs once the round is live, so lining
+                // up the opener is free.
+                if self.started {
+                    self.priority_left -= dt;
+                    if self.priority_left <= 0.0 {
+                        // The highlighted bot escaped: it is a real miss, it
+                        // respawns elsewhere and a new focus takes over.
+                        let removed = self
+                            .targets
+                            .iter()
+                            .position(|t| t.is_highlighted)
+                            .map(|i| self.targets.remove(i));
+                        self.shots += 1;
+                        self.misses += 1;
+                        self.streak = 0;
+                        self.score = (self.score - 50).max(0);
+                        self.peek_failures += 1;
+                        events.miss = true;
+
+                        let avoid = removed.and_then(|t| t.grid_slot);
+                        let respawn = self.spawn_switch_target(avoid);
+                        self.refresh_switch_highlight(respawn);
+                        self.start_priority_window();
+                    }
+                }
+            }
             ExerciseMode::Dynamic => self.update_dynamic(dt, events),
             ExerciseMode::ReactiveTrack => self.update_reactive_track(dt),
             ExerciseMode::Bounce => self.update_bounce(dt),

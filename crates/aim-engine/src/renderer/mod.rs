@@ -3,7 +3,10 @@ use glow::HasContext;
 use wasm_bindgen::JsCast;
 
 use crate::camera::ValorantCamera;
-use crate::modes::{ExerciseMode, ExerciseState, HOLD_WALL_INNER_X, SWITCH_TRACE_TTL};
+use crate::modes::{
+    ExerciseMode, ExerciseState, HEADSHOT_BODY_OFFSET, HEADSHOT_BODY_RADIUS, HOLD_WALL_INNER_X,
+    SWITCH_TRACE_TTL,
+};
 use crate::visuals::{target_highlight, target_tint};
 
 use materials::{rgb, GridStyle, Material};
@@ -288,26 +291,46 @@ impl GlRenderer {
             // hue, never as a fixed accent that could clash with the choice.
             for target in &state.targets {
                 let base = state.target_color;
-                let color = if state.mode.is_duel() {
+                // Priority Switch runs its timer on the highlighted bot only;
+                // Angle Hold and Peek & Clear expose a single target.
+                let timed_duel = state.duel_window_state().is_some()
+                    && (state.mode != ExerciseMode::PrioritySwitch || target.is_highlighted);
+                let color = if timed_duel {
                     target_tint(base, state.duel_danger())
                 } else if target.is_highlighted {
                     target_highlight(base)
                 } else if let Some(ttl) = target.ttl {
                     let urgency = (target.age / ttl).clamp(0.0, 1.0);
                     target_tint(base, urgency)
-                } else if state.mode == ExerciseMode::Switching {
+                } else if matches!(
+                    state.mode,
+                    ExerciseMode::Switching | ExerciseMode::PrioritySwitch
+                ) {
                     base * 0.55
                 } else {
                     base
                 };
                 let rim = if target.is_highlighted { 0.9 } else { 0.5 };
                 self.draw_sphere(vp, target.pos, target.radius, Material::solid(color, rim));
+                if state.mode == ExerciseMode::HeadshotOnly {
+                    // Visual proxy for the body: hitting it counts as a miss,
+                    // so it must be visible even though the head is the target.
+                    self.draw_sphere(
+                        vp,
+                        target.pos - Vec3::Y * HEADSHOT_BODY_OFFSET,
+                        HEADSHOT_BODY_RADIUS,
+                        Material::solid(base * 0.45, 0.35),
+                    );
+                }
             }
 
             // Switching: a short tracer from the bot that was just cleared to
             // the new highlight, so the flick path reads at a glance. It fades
             // out over `SWITCH_TRACE_TTL` and never becomes a persistent laser.
-            if state.mode == ExerciseMode::Switching {
+            if matches!(
+                state.mode,
+                ExerciseMode::Switching | ExerciseMode::PrioritySwitch
+            ) {
                 if let Some(trace) = state.switch_trace {
                     let progress = (trace.age / SWITCH_TRACE_TTL).clamp(0.0, 1.0);
                     let alpha = 1.0 - progress;

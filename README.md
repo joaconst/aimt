@@ -9,7 +9,7 @@ El motor corre íntegramente en Rust (`wasm32-unknown-unknown`): cámara, físic
 - **Sensibilidad 1:1 Valorant**: `0.07°/count` por unidad de sensibilidad (5142.857 counts para un giro de 360°), con `cm/360 = 13062.86 / (DPI × sens)`.
 - **FOV Valorant**: 103° horizontal en 16:9 → 70.5328° vertical, constante para cualquier aspect ratio (Hor+).
 - **Raw input** con `requestPointerLock({ unadjustedMovement: true })`, `getCoalescedEvents()` y filtro del primer delta al bloquear.
-- **19 modos de entrenamiento** agrupados por categoría: precisión estática (Gridshot, Gridshot 3×3, Headhunter, Micro-Flick, Micro Cluster, Static Bots), clicking dinámico (Variety, Grow, Reflejos, Dynamic Click, Bounce, Switching), tracking (Tracking, Reactive Track, Strafe Track) y movimiento/ángulos (A-D Strafe, Angle Hold, Peek & Clear, Stop & Tap). Los modos marcados con `+` en el menú son nuevos.
+- **22 modos de entrenamiento** agrupados por categoría: precisión estática (Gridshot, Gridshot 3×3, Headhunter, One Tap, Headshot Only, Micro-Flick, Micro Cluster, Static Bots), clicking dinámico (Variety, Grow, Reflejos, Dynamic Click, Bounce, Switching, Priority Switch), tracking (Tracking, Reactive Track, Strafe Track) y movimiento/ángulos (A-D Strafe, Angle Hold, Peek & Clear, Stop & Tap). Los modos marcados con `+` en el menú son nuevos.
 - **Duración configurable**: elegís 30 s o 60 s desde el header del menú. La preferencia queda guardada y cada duración mantiene sus propios récords, historial y gráfico de progreso. También se recuerda el último modo elegido.
 - **Cronómetro desde el primer impacto**: tiempo, puntos y precisión quedan en cero hasta acertar el primer objetivo. Los fallos previos dan feedback pero no cuentan; el timer de la ronda tampoco arranca.
 - **Counter-Strafe**: siempre activo; deadzone de precisión al 28% de la velocidad máxima, dispersión por movimiento y HUD de velocidad.
@@ -145,6 +145,8 @@ Los tests cubren la cámara 1:1 (360°, clamp de pitch, FOV vertical), raycast r
 | **Aim // Gridshot** | 3 objetivos simultáneos en una cuadrícula 4×3, reaparecen sin repetir slot | Puntos, precisión, racha |
 | **Aim // Gridshot 3×3** | 3 objetivos simultáneos en un bloque 3×3 cercano y grande (9 slots, respawn en slot libre) | Puntos, precisión, racha |
 | **Aim // Headhunter** | 1 objetivo a la vez en horizontal, siempre a 1.65 m (altura de cabeza), sin repetir la misma posición | Puntos, precisión, racha |
+| **One Tap** `+` | Un objetivo a la altura de cabeza con cadencia mínima de 0.25 s entre disparos. Un click más rápido cuenta como fallo sin reiniciar el reloj, así que el drill premia el tap deliberado y no el spam | Puntos, precisión, racha |
+| **Headshot Only** `+` | El objetivo es solo la cabeza (radio 0.17). Debajo hay un cuerpo visible (radio 0.32) que come la bala: impactarlo cuenta como fallo pero el bot sigue vivo | Puntos, precisión, racha |
 | **Aim // Micro-Flick** | Objetivos chicos a mayor distancia | Puntos, precisión, racha |
 | **Micro Cluster** | Dos blancos diminutos en un cluster fijo; al derribar uno reaparece pegado al mismo punto para micro-ajustes | Puntos, precisión, racha |
 | **Static Bots** | Pared de 24 bots pequeños a distintas profundidades; limpiá la pared entera y la sesión termina al instante | Puntos, precisión, racha |
@@ -154,6 +156,7 @@ Los tests cubren la cámara 1:1 (360°, clamp de pitch, FOV vertical), raycast r
 | **Dynamic Click** | Un objetivo strafea, frena y se va; el click tiene que llegar dentro de la ventana activa. Si se va sin recibir el disparo, cuenta como fallo | Puntos, precisión, racha |
 | **Bounce** | Bots que rebotan con gravedad dentro de la arena; derribalos en el aire y cada impacto respawnea uno nuevo | Puntos, precisión, racha |
 | **Switching** | Cuatro bots en ocho slots fijos a una sola profundidad; solo el resaltado cuenta. El respawn evita el slot recién limpiado y el siguiente foco no cae en el bot nuevo. Al cambiar el foco, un trazo tenue marca el camino desde el bot derribado hasta el nuevo durante 0,25 s | Puntos, precisión, racha |
+| **Priority Switch** `+` | El layout de Switching con un reloj sobre el bot resaltado: ~1.10 s que bajan con cada foco resuelto. Si el tiempo expira, el bot escapa, cuenta como fallo, respawnea en otro slot y el foco pasa a otro bot. El reloj no corre hasta el primer acierto | Puntos, precisión, focos resueltos |
 | **Tracking** | Objetivo móvil con cambios de dirección; mantener el clic sobre él | % de tiempo en objetivo, puntos |
 | **Reactive Track** | Seguimiento suave con esquives, reversiones y teletransportes cortos que rompen la lectura; reaccioná al cambio, no lo anticipes | % de tiempo en objetivo, puntos |
 | **A-D // Strafe** | Disparar en movimiento frenando con counter-strafe | % de tiros en deadzone, precisión |
@@ -203,7 +206,7 @@ aimt/
 │       │   ├── shooting.rs     # Disparos, impactos y scoring
 │       │   ├── tracking.rs     # Modo Tracking
 │       │   ├── reactive.rs     # Modo Reactive Track
-│       │   └── tests.rs        # Tests del motor (48)
+│       │   └── tests.rs        # Tests del motor (52)
 │       ├── renderer/           # Renderer WebGL2 (glow)
 │       │   ├── mod.rs          # Entrada y frame
 │       │   ├── shaders.rs      # Shaders GLSL
