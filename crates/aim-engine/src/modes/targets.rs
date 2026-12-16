@@ -222,6 +222,60 @@ impl ExerciseState {
                     }
                 }
             }
+            ExerciseMode::JigglePeek => {
+                if self.jiggle_hidden_required {
+                    // The next bot waits until the player is back behind
+                    // cover: that is the jiggle rhythm the drill trains.
+                    let sign = if self.hold_side_right { 1.0 } else { -1.0 };
+                    let probe =
+                        Vec3::new(sign * JIGGLE_TARGET_X, PLAYER_EYE_HEIGHT, JIGGLE_TARGET_Z);
+                    if !has_line_of_sight(eye, probe, &self.walls) {
+                        self.jiggle_hidden_required = false;
+                        self.hold_cooldown =
+                            self.rng.range(JIGGLE_COOLDOWN_MIN, JIGGLE_COOLDOWN_MAX);
+                    }
+                } else if self.targets.is_empty() {
+                    self.hold_cooldown -= dt;
+                    if self.hold_cooldown <= 0.0 {
+                        self.spawn_jiggle_target();
+                    }
+                } else {
+                    let mut first_visible = false;
+                    let mut expired = false;
+                    if let Some(t) = self.targets.first_mut() {
+                        t.age += dt;
+                        if t.visible_since.is_none() && has_line_of_sight(eye, t.pos, &self.walls) {
+                            t.visible_since = Some(self.clock);
+                            first_visible = true;
+                        }
+                        if let Some(since) = t.visible_since {
+                            if self.clock - since >= self.hold_window {
+                                expired = true;
+                            }
+                        }
+                    }
+
+                    if first_visible {
+                        self.peek_peeks += 1;
+                    }
+
+                    if expired {
+                        // Peeked too long without shooting: the angle closes.
+                        self.targets.clear();
+                        self.jiggle_hidden_required = true;
+                        self.hold_cooldown =
+                            self.rng.range(JIGGLE_COOLDOWN_MIN, JIGGLE_COOLDOWN_MAX);
+                        if self.started {
+                            self.shots += 1;
+                            self.misses += 1;
+                            self.streak = 0;
+                            self.score = (self.score - 50).max(0);
+                            self.peek_failures += 1;
+                            events.miss = true;
+                        }
+                    }
+                }
+            }
             ExerciseMode::Dynamic => self.update_dynamic(dt, events),
             ExerciseMode::ReactiveTrack => self.update_reactive_track(dt),
             ExerciseMode::Bounce => self.update_bounce(dt),

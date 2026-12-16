@@ -1639,3 +1639,109 @@ fn headshot_only_body_hits_are_misses_and_the_bot_survives() {
     assert_eq!(state.hits, 1);
     assert_eq!(state.targets.len(), 1);
 }
+
+#[test]
+fn new_phase_three_modes_are_registered() {
+    for (id, mode) in [
+        ("jiggle_peek", ExerciseMode::JigglePeek),
+        ("angle_clear", ExerciseMode::AngleClear),
+    ] {
+        assert_eq!(ExerciseMode::from_str_id(id), mode);
+        assert_eq!(mode.as_str(), id);
+        assert!(mode.allows_movement(), "{id} must use A/D");
+        assert!(mode.forces_counter_strafe(), "{id} must enforce the brake");
+    }
+    assert!(ExerciseMode::JigglePeek.is_duel());
+}
+
+#[test]
+fn jiggle_peek_requires_hiding_between_shots() {
+    let mut state = ExerciseState::new(401);
+    state.setup_mode(ExerciseMode::JigglePeek, true);
+    state.start_session();
+    assert_eq!(state.targets.len(), 1);
+
+    let target = state.targets[0].clone();
+    let side = target.pos.x.signum();
+    let center = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+    assert!(
+        !has_line_of_sight(center, target.pos, &state.walls),
+        "the spawn must not see the jiggle angle"
+    );
+
+    let physics = test_physics();
+    let eye = Vec3::new(side * 3.0, PLAYER_EYE_HEIGHT, 0.0);
+    let aim = (target.pos - eye).normalize();
+
+    // The first peek opens the window.
+    state.step(0.016, eye, aim, &physics, false, false);
+    assert_eq!(state.peek_peeks, 1);
+    assert_eq!(state.snapshot(&physics).peek_state, "duel");
+
+    // The shot queues the hide requirement instead of spawning instantly.
+    let events = state.step(0.016, eye, aim, &physics, true, true);
+    assert!(events.hit);
+    assert_eq!(state.peek_wins, 1);
+    assert!(state.targets.is_empty());
+    assert!(state.jiggle_hidden_required);
+    assert_eq!(state.snapshot(&physics).peek_state, "hide");
+
+    // Staying exposed keeps the next bot away.
+    state.step(0.5, eye, aim, &physics, false, false);
+    assert!(state.targets.is_empty());
+
+    // Hiding releases the requirement and the next bot appears on the same angle.
+    state.step(0.5, center, Vec3::NEG_Z, &physics, false, false);
+    assert!(!state.jiggle_hidden_required);
+    state.step(0.25, center, Vec3::NEG_Z, &physics, false, false);
+    assert_eq!(state.targets.len(), 1);
+    assert_eq!(state.targets[0].pos.x.signum(), side);
+}
+
+#[test]
+fn angle_clear_hides_bots_from_spawn_and_reaches_them_from_the_side() {
+    let mut state = ExerciseState::new(409);
+    state.setup_mode(ExerciseMode::AngleClear, true);
+    state.start_session();
+    assert_eq!(state.targets.len(), ANGLE_BOTS);
+
+    let center = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+    for t in &state.targets {
+        assert!(
+            !has_line_of_sight(center, t.pos, &state.walls),
+            "angle clear bot visible from spawn: {:?}",
+            t.pos
+        );
+    }
+
+    let physics = test_physics();
+    let mut cleared = 0;
+    for target in state.targets.clone() {
+        let side = target.pos.x.signum();
+        let eye = Vec3::new(side * 4.2, PLAYER_EYE_HEIGHT, 0.0);
+        assert!(
+            has_line_of_sight(eye, target.pos, &state.walls),
+            "bot unreachable from its side: {:?}",
+            target.pos
+        );
+        let opposite = Vec3::new(-side * 4.2, PLAYER_EYE_HEIGHT, 0.0);
+        assert!(
+            !has_line_of_sight(opposite, target.pos, &state.walls),
+            "bot visible from the wrong side: {:?}",
+            target.pos
+        );
+
+        let aim = (target.pos - eye).normalize();
+        let events = state.step(0.001, eye, aim, &physics, true, true);
+        if events.hit {
+            cleared += 1;
+        }
+    }
+
+    assert_eq!(cleared, ANGLE_BOTS);
+    assert_eq!(
+        state.targets.len(),
+        ANGLE_BOTS,
+        "clearing an angle must keep the drill populated"
+    );
+}

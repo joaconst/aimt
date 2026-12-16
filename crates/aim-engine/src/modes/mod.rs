@@ -228,6 +228,36 @@ pub const HEADSHOT_RADIUS: f32 = 0.17;
 pub const HEADSHOT_BODY_OFFSET: f32 = 0.42;
 pub const HEADSHOT_BODY_RADIUS: f32 = 0.32;
 
+/// Jiggle Peek: one angle held behind the same central cover as Peek & Clear.
+/// Each shot forces the player back into cover: the next bot only appears once
+/// line of sight is broken, so the drill trains the peek-hide-peek rhythm
+/// instead of a single swing.
+const JIGGLE_TARGET_X: f32 = 1.5;
+const JIGGLE_TARGET_Z: f32 = -9.7;
+const JIGGLE_TARGET_RADIUS: f32 = 0.26;
+const JIGGLE_WINDOW_BASE: f32 = 0.65;
+const JIGGLE_WINDOW_MIN: f32 = 0.40;
+const JIGGLE_WINDOW_STEP: f32 = 0.015;
+const JIGGLE_WINDOW_JITTER: f32 = 0.04;
+const JIGGLE_COOLDOWN_MIN: f32 = 0.08;
+const JIGGLE_COOLDOWN_MAX: f32 = 0.16;
+
+/// Angle Clear: a wide central cover with several bots tucked behind both
+/// edges at different depths and heights. None is visible from the spawn, so
+/// the player has to strafe to a side to clear its angles.
+const ANGLE_COVER_HALF_WIDTH: f32 = 2.6;
+const ANGLE_COVER_Z: f32 = -6.0;
+const ANGLE_COVER_HEIGHT: f32 = 4.2;
+const ANGLE_COVER_DEPTH: f32 = 0.6;
+const ANGLE_BOTS: usize = 3;
+const ANGLE_MIN_X: f32 = 3.2;
+const ANGLE_MAX_X: f32 = 5.2;
+const ANGLE_Z_NEAR: f32 = -12.5;
+const ANGLE_Z_FAR: f32 = -16.0;
+const ANGLE_Y_MIN: f32 = 1.25;
+const ANGLE_Y_MAX: f32 = 2.15;
+const ANGLE_RADIUS: f32 = 0.30;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExerciseMode {
@@ -253,6 +283,8 @@ pub enum ExerciseMode {
     PrioritySwitch,
     OneTap,
     HeadshotOnly,
+    JigglePeek,
+    AngleClear,
 }
 
 /// Phases of a single Angle Hold enemy: waiting behind cover, crossing the
@@ -288,6 +320,8 @@ impl ExerciseMode {
             "priority_switch" => Self::PrioritySwitch,
             "one_tap" => Self::OneTap,
             "headshot_only" => Self::HeadshotOnly,
+            "jiggle_peek" => Self::JigglePeek,
+            "angle_clear" => Self::AngleClear,
             _ => Self::AimGrid,
         }
     }
@@ -316,20 +350,34 @@ impl ExerciseMode {
             Self::PrioritySwitch => "priority_switch",
             Self::OneTap => "one_tap",
             Self::HeadshotOnly => "headshot_only",
+            Self::JigglePeek => "jiggle_peek",
+            Self::AngleClear => "angle_clear",
         }
     }
 
     pub fn allows_movement(&self) -> bool {
         matches!(
             self,
-            Self::AdStrafe | Self::PeekClear | Self::StopTap | Self::StrafeTrack
+            Self::AdStrafe
+                | Self::PeekClear
+                | Self::StopTap
+                | Self::StrafeTrack
+                | Self::JigglePeek
+                | Self::AngleClear
         )
     }
 
     /// Modes where the counter-strafe penalty is part of the drill, so the
     /// player cannot switch it off from the settings panel.
     pub fn forces_counter_strafe(&self) -> bool {
-        matches!(self, Self::PeekClear | Self::StopTap | Self::StrafeTrack)
+        matches!(
+            self,
+            Self::PeekClear
+                | Self::StopTap
+                | Self::StrafeTrack
+                | Self::JigglePeek
+                | Self::AngleClear
+        )
     }
 
     /// Modes scored by holding the crosshair on a moving target instead of
@@ -349,7 +397,7 @@ impl ExerciseMode {
 
     /// Modes built around a single exposed enemy with a live reaction window.
     pub fn is_duel(&self) -> bool {
-        matches!(self, Self::Hold | Self::PeekClear)
+        matches!(self, Self::Hold | Self::PeekClear | Self::JigglePeek)
     }
 
     /// Modes that reject a click faster than the tap cadence.
@@ -564,6 +612,9 @@ pub struct ExerciseState {
     priority_window: f32,
     /// One Tap: clock time of the last accepted shot.
     last_shot_at: f32,
+    /// Jiggle Peek: the next bot only spawns after the player breaks line of
+    /// sight, which is what forces the peek-hide-peek rhythm.
+    jiggle_hidden_required: bool,
 }
 
 impl ExerciseState {
@@ -619,6 +670,7 @@ impl ExerciseState {
             priority_left: PRIORITY_WINDOW_BASE,
             priority_window: PRIORITY_WINDOW_BASE,
             last_shot_at: -10.0,
+            jiggle_hidden_required: false,
         };
         s.setup_mode(ExerciseMode::AimGrid, true);
         s
@@ -695,6 +747,7 @@ impl ExerciseState {
         self.priority_left = PRIORITY_WINDOW_BASE;
         self.priority_window = PRIORITY_WINDOW_BASE;
         self.last_shot_at = -10.0;
+        self.jiggle_hidden_required = false;
 
         self.build_arena_geometry();
         self.spawn_initial_targets();
@@ -728,6 +781,27 @@ impl ExerciseState {
                     PEEK_COVER_HALF_WIDTH * 2.0,
                     PEEK_COVER_HEIGHT,
                     PEEK_COVER_DEPTH,
+                ),
+            ));
+        } else if self.mode == ExerciseMode::JigglePeek {
+            // Same central cover: the angle is held, not crossed.
+            self.walls.push(Aabb::from_center_size(
+                Vec3::new(0.0, PEEK_COVER_HEIGHT * 0.5, PEEK_COVER_Z),
+                Vec3::new(
+                    PEEK_COVER_HALF_WIDTH * 2.0,
+                    PEEK_COVER_HEIGHT,
+                    PEEK_COVER_DEPTH,
+                ),
+            ));
+        } else if self.mode == ExerciseMode::AngleClear {
+            // Wider cover so bots tucked behind both edges at different
+            // depths stay hidden from the spawn.
+            self.walls.push(Aabb::from_center_size(
+                Vec3::new(0.0, ANGLE_COVER_HEIGHT * 0.5, ANGLE_COVER_Z),
+                Vec3::new(
+                    ANGLE_COVER_HALF_WIDTH * 2.0,
+                    ANGLE_COVER_HEIGHT,
+                    ANGLE_COVER_DEPTH,
                 ),
             ));
         }
@@ -837,7 +911,9 @@ impl ExerciseState {
             .map(|(since, window)| (window - (self.clock - since)).max(0.0))
             .unwrap_or(0.0);
 
-        let peek_state = if duel.is_some() {
+        let peek_state = if self.mode == ExerciseMode::JigglePeek && self.jiggle_hidden_required {
+            "hide".to_string()
+        } else if duel.is_some() {
             "duel".to_string()
         } else {
             String::new()
@@ -876,7 +952,7 @@ impl ExerciseState {
     /// line of sight; Priority Switch runs it on the highlighted bot.
     pub fn duel_window_state(&self) -> Option<(f32, f32)> {
         match self.mode {
-            ExerciseMode::Hold | ExerciseMode::PeekClear => self
+            ExerciseMode::Hold | ExerciseMode::PeekClear | ExerciseMode::JigglePeek => self
                 .targets
                 .first()
                 .and_then(|t| t.visible_since)

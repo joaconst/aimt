@@ -133,6 +133,18 @@ export const MODE_META: Record<string, ModeMeta> = {
     description: "Strafiá, frená con counter-strafe y dispará en deadzone.",
     isNew: true,
   },
+  jiggle_peek: {
+    label: "Jiggle Peek",
+    category: "movement",
+    description: "Asomate, dispará y volvé a cubierto antes del próximo bot.",
+    isNew: true,
+  },
+  angle_clear: {
+    label: "Angle Clear",
+    category: "movement",
+    description: "Cobertura ancha: limpiá los ángulos escondidos de cada lado.",
+    isNew: true,
+  },
 };
 
 /** Kept for the summary, HUD and older call sites. */
@@ -151,6 +163,8 @@ export function usesAdMovement(mode: string): boolean {
     mode === "ad_strafe" ||
     mode === "peek_clear" ||
     mode === "stop_tap" ||
-    mode === "strafe_track"
+    mode === "strafe_track" ||
+    mode === "jiggle_peek" ||
+    mode === "angle_clear"
   );
 }

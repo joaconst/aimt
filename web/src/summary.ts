@@ -96,7 +96,10 @@ export function renderSummary(hud: HudSnapshot, menuDuration = hud.duration): vo
     : `${hud.hits} / ${hud.shots}`;
 
   const isHold =
-    hud.mode === "hold" || hud.mode === "peek_clear" || hud.mode === "priority_switch";
+    hud.mode === "hold" ||
+    hud.mode === "peek_clear" ||
+    hud.mode === "priority_switch" ||
+    hud.mode === "jiggle_peek";
   sumPeekLine.classList.toggle("hidden", !isHold);
   if (isHold) {
     sumPeekLine.textContent = `Apariciones: ${hud.peeks} · Resueltas: ${hud.peek_wins} · Fallos: ${hud.peek_failures}`;

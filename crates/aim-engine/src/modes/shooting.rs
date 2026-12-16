@@ -104,7 +104,7 @@ impl ExerciseState {
                     let remaining = ((ttl - removed.age) / ttl).clamp(0.0, 1.0);
                     (50.0 + 150.0 * remaining).round() as i32
                 }
-                ExerciseMode::Hold | ExerciseMode::PeekClear => {
+                ExerciseMode::Hold | ExerciseMode::PeekClear | ExerciseMode::JigglePeek => {
                     let window = self.hold_window.max(0.01);
                     let since = removed.visible_since.unwrap_or(self.clock);
                     let remaining = ((window - (self.clock - since)) / window).clamp(0.0, 1.0);
@@ -125,6 +125,7 @@ impl ExerciseState {
                 }
                 ExerciseMode::OneTap => 120,
                 ExerciseMode::HeadshotOnly => 160,
+                ExerciseMode::AngleClear => 130,
                 ExerciseMode::Dynamic => {
                     let ttl = removed
                         .ttl
@@ -237,6 +238,14 @@ impl ExerciseState {
                 }
                 ExerciseMode::OneTap => self.spawn_headhunter_target(0.30),
                 ExerciseMode::HeadshotOnly => self.spawn_headhunter_target(HEADSHOT_RADIUS),
+                ExerciseMode::JigglePeek => {
+                    // The next bot is not spawned here: the update loop waits
+                    // for the player to break line of sight first.
+                    self.peek_wins += 1;
+                    self.jiggle_hidden_required = true;
+                    self.hold_cooldown = self.rng.range(JIGGLE_COOLDOWN_MIN, JIGGLE_COOLDOWN_MAX);
+                }
+                ExerciseMode::AngleClear => self.spawn_angle_target(),
             }
         } else {
             if self.started {

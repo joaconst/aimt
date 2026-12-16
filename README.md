@@ -9,7 +9,7 @@ El motor corre íntegramente en Rust (`wasm32-unknown-unknown`): cámara, físic
 - **Sensibilidad 1:1 Valorant**: `0.07°/count` por unidad de sensibilidad (5142.857 counts para un giro de 360°), con `cm/360 = 13062.86 / (DPI × sens)`.
 - **FOV Valorant**: 103° horizontal en 16:9 → 70.5328° vertical, constante para cualquier aspect ratio (Hor+).
 - **Raw input** con `requestPointerLock({ unadjustedMovement: true })`, `getCoalescedEvents()` y filtro del primer delta al bloquear.
-- **22 modos de entrenamiento** agrupados por categoría: precisión estática (Gridshot, Gridshot 3×3, Headhunter, One Tap, Headshot Only, Micro-Flick, Micro Cluster, Static Bots), clicking dinámico (Variety, Grow, Reflejos, Dynamic Click, Bounce, Switching, Priority Switch), tracking (Tracking, Reactive Track, Strafe Track) y movimiento/ángulos (A-D Strafe, Angle Hold, Peek & Clear, Stop & Tap). Los modos marcados con `+` en el menú son nuevos.
+- **24 modos de entrenamiento** agrupados por categoría: precisión estática (Gridshot, Gridshot 3×3, Headhunter, One Tap, Headshot Only, Micro-Flick, Micro Cluster, Static Bots), clicking dinámico (Variety, Grow, Reflejos, Dynamic Click, Bounce, Switching, Priority Switch), tracking (Tracking, Reactive Track, Strafe Track) y movimiento/ángulos (A-D Strafe, Angle Hold, Peek & Clear, Stop & Tap, Jiggle Peek, Angle Clear). Los modos marcados con `+` en el menú son nuevos.
 - **Duración configurable**: elegís 30 s o 60 s desde el header del menú. La preferencia queda guardada y cada duración mantiene sus propios récords, historial y gráfico de progreso. También se recuerda el último modo elegido.
 - **Cronómetro desde el primer impacto**: tiempo, puntos y precisión quedan en cero hasta acertar el primer objetivo. Los fallos previos dan feedback pero no cuentan; el timer de la ronda tampoco arranca.
 - **Counter-Strafe**: siempre activo; deadzone de precisión al 28% de la velocidad máxima, dispersión por movimiento y HUD de velocidad.
@@ -164,6 +164,8 @@ Los tests cubren la cámara 1:1 (360°, clamp de pitch, FOV vertical), raycast r
 | **Peek & Clear** `+` | Una cobertura central esconde al bot: desde el spawn no se ve. Strafeás con A/D para ganar línea de visión, limpiás el ángulo y el siguiente bot sale del lado opuesto para obligarte a cruzar. El primer frame visible abre una ventana de ~0.90 s (baja con cada acierto); si expira, cuenta como fallo | Reacción promedio (ms), apariciones, resueltas y fallos |
 | **Stop & Tap** `+` | Un objetivo cronometrado por vez en posiciones aleatorias, con A/D habilitado y counter-strafe forzado: el tiro limpio es el que llega dentro de la deadzone. Los aciertos frenados pagan más que los disparos en movimiento | Reacción promedio (ms), % de tiros en deadzone, precisión |
 | **Strafe Track** `+` | Trackeás un bot cercano y rápido (z = -8.5, radio 0.40) mientras strafeás con A/D. El score y el tiempo en objetivo solo cuentan mientras te movés: quedarte quieto con la mira encima no suma | % de tiempo en objetivo, puntos |
+| **Jiggle Peek** `+` | Un ángulo fijo detrás de la cobertura central, con ventana de ~0.65 s que baja con cada foco. Después de cada tiro o fallo el próximo bot no aparece hasta que rompés línea de visión: el HUD te marca `OCULTATE` y el drill obliga al ciclo asomar-disparar-esconderse | Reacción promedio (ms), apariciones, resueltas y fallos |
+| **Angle Clear** `+` | Cobertura central ancha con 3 bots escondidos detrás de ambos bordes, a distintas profundidades (z -12.5 a -16) y alturas. Desde el spawn no se ve ninguno: strafeás a un lado, limpiás sus ángulos y el derribado reaparece en otro escondite. La población se mantiene en 3 | Puntos, % de tiros en deadzone, precisión |
 
 ## Sensibilidad
 
@@ -206,7 +208,7 @@ aimt/
 │       │   ├── shooting.rs     # Disparos, impactos y scoring
 │       │   ├── tracking.rs     # Modo Tracking
 │       │   ├── reactive.rs     # Modo Reactive Track
-│       │   └── tests.rs        # Tests del motor (52)
+│       │   └── tests.rs        # Tests del motor (55)
 │       ├── renderer/           # Renderer WebGL2 (glow)
 │       │   ├── mod.rs          # Entrada y frame
 │       │   ├── shaders.rs      # Shaders GLSL

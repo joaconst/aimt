@@ -80,6 +80,8 @@ const MODES = new Set([
   "priority_switch",
   "one_tap",
   "headshot_only",
+  "jiggle_peek",
+  "angle_clear",
 ]);
 
 /** Tracking modes score time on target, so hits/shot counts do not line up. */
