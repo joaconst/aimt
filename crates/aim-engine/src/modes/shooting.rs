@@ -54,6 +54,10 @@ impl ExerciseState {
             self.resolve_beat_shot(best_idx, eye, shot_dir, wall_hit_dist, events);
             return;
         }
+        if self.mode.is_tempo() {
+            self.resolve_tempo_shot(best_idx, eye, shot_dir, wall_hit_dist, events);
+            return;
+        }
 
         if let Some(idx) = best_idx {
             // The first hit starts the round: time, score and accuracy begin
@@ -201,6 +205,7 @@ impl ExerciseState {
                 }
                 ExerciseMode::HeadshotOnly => self.spawn_headhunter_target(HEADSHOT_RADIUS),
                 ExerciseMode::Beat => {}
+                ExerciseMode::Tempo => {}
             }
         } else {
             if self.started {

@@ -77,6 +77,7 @@ const MODES = new Set([
   "strafe_track",
   "priority_switch",
   "headshot_only",
+  "tempo",
 ]);
 
 /** Tracking modes score time on target, so hits/shot counts do not line up. */

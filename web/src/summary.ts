@@ -81,6 +81,7 @@ export function renderSummary(hud: HudSnapshot, menuDuration = hud.duration): vo
   const duration = Math.round(hud.duration);
   const key = sessionKey(hud.mode, duration);
   const isBeat = hud.mode === "beat";
+  const isTempo = hud.mode === "tempo";
 
   // Record must be read before saving the new score.
   const bests = loadBests();
@@ -107,13 +108,18 @@ export function renderSummary(hud: HudSnapshot, menuDuration = hud.duration): vo
 
   const isHold = hud.mode === "hold" || hud.mode === "priority_switch";
   const isSwitching = hud.mode === "switching";
-  sumPeekLine.classList.toggle("hidden", !isHold && !isSwitching && !isBeat);
+  sumPeekLine.classList.toggle(
+    "hidden",
+    !isHold && !isSwitching && !isBeat && !isTempo
+  );
   if (isSwitching) {
     sumPeekLine.textContent = `Línea guía: ${hud.guide_pct.toFixed(1)}%`;
   } else if (isHold) {
     sumPeekLine.textContent = `Apariciones: ${hud.peeks} · Resueltas: ${hud.peek_wins} · Fallos: ${hud.peek_failures}`;
   } else if (isBeat) {
     sumPeekLine.textContent = `Perfectos: ${hud.beat_perfect_pct.toFixed(0)}% · Beats: ${hud.beat_notes_total} · Errados: ${hud.beat_notes_missed}`;
+  } else if (isTempo) {
+    sumPeekLine.textContent = `Perfectos: ${hud.beat_perfect_pct.toFixed(0)}% · Objetivos: ${hud.beat_notes_total} · Errados: ${hud.beat_notes_missed}`;
   }
 
   const extra = extraStat(hud.mode);

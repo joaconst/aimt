@@ -95,6 +95,7 @@ impl ExerciseState {
                 self.spawn_headhunter_target(HEADSHOT_RADIUS);
             }
             ExerciseMode::Beat => self.spawn_beat_starter(),
+            ExerciseMode::Tempo => self.spawn_tempo_starter(),
         }
     }
 

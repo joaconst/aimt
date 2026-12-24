@@ -139,6 +139,7 @@ impl ExerciseState {
         self.misses = 0;
         self.streak = 0;
         self.best_streak = 0;
+        self.beat_timed = 0;
         self.beat_perfect = 0;
         self.beat_missed = 0;
         self.beat_timing_sum = 0.0;
@@ -192,6 +193,7 @@ impl ExerciseState {
                 }
 
                 self.hits += 1;
+                self.beat_timed += 1;
                 let (base, judgement) = if dt_ms.abs() <= BEAT_PERFECT_MS {
                     self.beat_perfect += 1;
                     (150, "perfect")

@@ -14,6 +14,7 @@ mod shooting;
 mod spawn;
 mod switching;
 mod targets;
+mod tempo_mode;
 #[cfg(test)]
 mod tests;
 mod tracking;
@@ -231,6 +232,7 @@ pub enum ExerciseMode {
     PrioritySwitch,
     HeadshotOnly,
     Beat,
+    Tempo,
 }
 
 /// Phases of a single Angle Hold enemy: waiting behind cover, crossing the
@@ -264,6 +266,7 @@ impl ExerciseMode {
             "priority_switch" => Self::PrioritySwitch,
             "headshot_only" => Self::HeadshotOnly,
             "beat" => Self::Beat,
+            "tempo" => Self::Tempo,
             _ => Self::AimGrid,
         }
     }
@@ -290,6 +293,7 @@ impl ExerciseMode {
             Self::PrioritySwitch => "priority_switch",
             Self::HeadshotOnly => "headshot_only",
             Self::Beat => "beat",
+            Self::Tempo => "tempo",
         }
     }
 
@@ -332,6 +336,12 @@ impl ExerciseMode {
     pub fn is_beat(&self) -> bool {
         matches!(self, Self::Beat)
     }
+
+    /// Tempo drill: the rhythm loop (timing windows + random spawns) driven by
+    /// a fixed silent tempo instead of a song.
+    pub fn is_tempo(&self) -> bool {
+        matches!(self, Self::Tempo)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -344,7 +354,8 @@ pub struct Target {
     pub grid_slot: Option<usize>,
     pub visible_since: Option<f32>,
     pub is_highlighted: bool,
-    /// Rhythm mode: song time at which this target's beat lands.
+    /// Rhythm mode: song time at which this target's beat lands. Tempo mode
+    /// stores the round-clock beat time here too.
     pub beat_time: Option<f32>,
 }
 
@@ -581,11 +592,19 @@ pub struct ExerciseState {
     beat_bpm: f32,
     /// Rhythm mode: round length from the beatmap (also keeps `duration`).
     beat_duration: f32,
+    /// Rhythm/Tempo: timed hits inside the judgment windows. In Beat mode it
+    /// equals `hits`; Tempo's opener is a hit but not a timed one.
+    beat_timed: u32,
     beat_perfect: u32,
     beat_missed: u32,
     beat_timing_sum: f32,
     beat_last_timing_ms: f32,
     beat_judgement: String,
+    /// Tempo mode: generated beat notes for the current round. Rebuilt on
+    /// every round start so each retry gets fresh random positions.
+    tempo_notes: Vec<tempo_mode::TempoNote>,
+    /// Tempo mode: index of the next note to spawn.
+    tempo_cursor: usize,
 }
 
 impl ExerciseState {
@@ -649,11 +668,14 @@ impl ExerciseState {
             beat_song_time: 0.0,
             beat_bpm: 0.0,
             beat_duration: 0.0,
+            beat_timed: 0,
             beat_perfect: 0,
             beat_missed: 0,
             beat_timing_sum: 0.0,
             beat_last_timing_ms: 0.0,
             beat_judgement: String::new(),
+            tempo_notes: Vec::new(),
+            tempo_cursor: 0,
         };
         s.setup_mode(ExerciseMode::AimGrid, true);
         s
@@ -743,11 +765,14 @@ impl ExerciseState {
         self.priority_window = PRIORITY_WINDOW_BASE;
         self.beat_cursor = 0;
         self.beat_song_time = 0.0;
+        self.beat_timed = 0;
         self.beat_perfect = 0;
         self.beat_missed = 0;
         self.beat_timing_sum = 0.0;
         self.beat_last_timing_ms = 0.0;
         self.beat_judgement.clear();
+        self.tempo_notes.clear();
+        self.tempo_cursor = 0;
 
         self.build_arena_geometry();
         self.spawn_initial_targets();
@@ -903,6 +928,10 @@ impl ExerciseState {
             .map(|(since, window)| (window - (self.clock - since)).max(0.0))
             .unwrap_or(0.0);
 
+        let is_beat = self.mode.is_beat();
+        let is_tempo = self.mode.is_tempo();
+        let rhythm = is_beat || is_tempo;
+
         let peek_state = if duel.is_some() {
             "duel".to_string()
         } else {
@@ -940,43 +969,43 @@ impl ExerciseState {
                 0.0
             },
             guide_off: self.mode == ExerciseMode::Switching && self.switch_guide_off,
-            beat_bpm: if self.mode.is_beat() {
+            beat_bpm: if is_beat {
                 self.beat_bpm
+            } else if is_tempo {
+                tempo_mode::TEMPO_BPM
             } else {
                 0.0
             },
-            beat_avg_timing_ms: if self.mode.is_beat() && self.hits > 0 {
-                self.beat_timing_sum / self.hits as f32
+            beat_avg_timing_ms: if rhythm && self.beat_timed > 0 {
+                self.beat_timing_sum / self.beat_timed as f32
             } else {
                 0.0
             },
-            beat_last_timing_ms: if self.mode.is_beat() {
+            beat_last_timing_ms: if rhythm {
                 self.beat_last_timing_ms
             } else {
                 0.0
             },
-            beat_judgement: if self.mode.is_beat() {
+            beat_judgement: if rhythm {
                 self.beat_judgement.clone()
             } else {
                 String::new()
             },
-            beat_perfect_pct: if self.mode.is_beat() && self.hits > 0 {
-                (self.beat_perfect as f32 / self.hits as f32 * 100.0).clamp(0.0, 100.0)
+            beat_perfect_pct: if rhythm && self.beat_timed > 0 {
+                (self.beat_perfect as f32 / self.beat_timed as f32 * 100.0).clamp(0.0, 100.0)
             } else {
                 0.0
             },
-            beat_notes_total: if self.mode.is_beat() {
+            beat_notes_total: if is_beat {
                 self.beat_notes.len() as u32
+            } else if is_tempo {
+                self.tempo_notes.len() as u32
             } else {
                 0
             },
-            beat_notes_hit: if self.mode.is_beat() { self.hits } else { 0 },
-            beat_notes_missed: if self.mode.is_beat() {
-                self.beat_missed
-            } else {
-                0
-            },
-            beat_waiting: self.mode.is_beat()
+            beat_notes_hit: if rhythm { self.beat_timed } else { 0 },
+            beat_notes_missed: if rhythm { self.beat_missed } else { 0 },
+            beat_waiting: is_beat
                 && self.has_beatmap()
                 && self.active
                 && !self.started

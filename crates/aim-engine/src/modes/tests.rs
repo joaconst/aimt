@@ -1575,14 +1575,20 @@ fn remaining_new_modes_are_registered() {
         ("priority_switch", ExerciseMode::PrioritySwitch),
         ("headshot_only", ExerciseMode::HeadshotOnly),
         ("beat", ExerciseMode::Beat),
+        ("tempo", ExerciseMode::Tempo),
     ] {
         assert_eq!(ExerciseMode::from_str_id(id), mode);
         assert_eq!(mode.as_str(), id);
     }
     assert!(ExerciseMode::StrafeTrack.allows_movement());
     assert!(ExerciseMode::Beat.is_beat());
+    assert!(!ExerciseMode::Beat.is_tempo());
     assert!(!ExerciseMode::Beat.allows_movement());
     assert!(!ExerciseMode::Beat.is_tracking());
+    assert!(ExerciseMode::Tempo.is_tempo());
+    assert!(!ExerciseMode::Tempo.is_beat());
+    assert!(!ExerciseMode::Tempo.allows_movement());
+    assert!(!ExerciseMode::Tempo.is_tracking());
     assert!(ExerciseMode::StrafeTrack.forces_counter_strafe());
     assert!(ExerciseMode::StrafeTrack.is_tracking());
     assert!(ExerciseMode::StrafeTrack.scores_only_while_moving());
@@ -2019,4 +2025,421 @@ fn beat_clear_beatmap_removes_level_and_cancels_round() {
     state.start_session();
     assert!(state.targets.is_empty());
     assert!(!state.snapshot(&physics).beat_waiting);
+}
+
+/// Hits the random Tempo opener to start the round clock.
+fn start_tempo_round(state: &mut ExerciseState, physics: &PlayerPhysics, eye: Vec3) -> FrameEvents {
+    assert_eq!(
+        state.targets.len(),
+        1,
+        "a fresh Tempo round arms a single opener"
+    );
+    let starter = state.targets[0].clone();
+    assert_eq!(starter.beat_time, None);
+    let dir = (starter.pos - eye).normalize();
+    let ev = state.step(0.0, eye, dir, physics, false, true);
+    assert!(ev.hit && !ev.miss && !ev.beat_start);
+    ev
+}
+
+/// Runs an idle frame with the round clock placed at `at`.
+fn tempo_idle_at(
+    state: &mut ExerciseState,
+    at: f32,
+    physics: &PlayerPhysics,
+    eye: Vec3,
+) -> FrameEvents {
+    state.elapsed = at;
+    state.step(0.0, eye, Vec3::NEG_Z, physics, false, false)
+}
+
+/// Clicks the target at `idx` with the round clock placed at `at`.
+fn tempo_click_at(
+    state: &mut ExerciseState,
+    idx: usize,
+    at: f32,
+    physics: &PlayerPhysics,
+    eye: Vec3,
+) -> FrameEvents {
+    let pos = state.targets[idx].pos;
+    let dir = (pos - eye).normalize();
+    state.elapsed = at;
+    state.step(0.0, eye, dir, physics, true, true)
+}
+
+/// Direction guaranteed to miss a target at `target_pos` (far opposite side).
+fn tempo_miss_dir(target_pos: Vec3, eye: Vec3) -> Vec3 {
+    let x = if target_pos.x >= 0.0 { -4.2 } else { 4.2 };
+    (Vec3::new(x, target_pos.y, -12.0) - eye).normalize()
+}
+
+#[test]
+fn tempo_starter_is_random_and_waits_for_first_hit() {
+    let physics = test_physics();
+    let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+    let mut state = ExerciseState::new(1);
+    state.setup_mode(ExerciseMode::Tempo, true);
+    state.set_duration(60.0);
+    state.start_session();
+
+    let hud = state.snapshot(&physics);
+    assert!(hud.active && !hud.beat_waiting);
+    assert_eq!(hud.mode, "tempo");
+    assert_eq!(hud.beat_bpm, 140.0);
+    assert_eq!(hud.time_remaining, 60.0);
+    assert_eq!(hud.beat_notes_total, 0, "notes are built on the first hit");
+    assert_eq!(hud.beat_notes_hit, 0);
+    assert_eq!(hud.beat_notes_missed, 0);
+    assert_eq!(hud.score, 0);
+
+    assert_eq!(state.targets.len(), 1, "only the opener is armed");
+    let starter = state.targets[0].clone();
+    assert_eq!(starter.beat_time, None);
+    assert_eq!(starter.grid_slot, None);
+    assert_eq!(starter.pos.z, -12.0);
+    assert!((-4.2..=4.2).contains(&starter.pos.x));
+    assert!((0.85..=3.25).contains(&starter.pos.y));
+    assert!((starter.radius - 0.40).abs() < 1e-6);
+    assert!(
+        starter.pos != Vec3::new(0.0, PLAYER_EYE_HEIGHT, -12.0),
+        "the opener must not be Ritmo's centered starter"
+    );
+    // Another seed picks another random opener.
+    let mut other = ExerciseState::new(2);
+    other.setup_mode(ExerciseMode::Tempo, true);
+    assert_ne!(other.targets[0].pos, starter.pos);
+
+    // Empty clicks before the first hit count for nothing: no shot, miss,
+    // score, clock or judgement, and the opener stays frozen in place.
+    let miss_dir = tempo_miss_dir(starter.pos, eye);
+    let ev = state.step(0.016, eye, miss_dir, &physics, false, true);
+    assert!(ev.shot_fired);
+    assert!(!ev.hit && !ev.miss && !ev.beat_start);
+    assert_eq!(
+        (
+            state.shots,
+            state.misses,
+            state.hits,
+            state.score,
+            state.streak
+        ),
+        (0, 0, 0, 0, 0)
+    );
+    assert_eq!(state.elapsed, 0.0);
+    assert_eq!(state.targets.len(), 1);
+    assert_eq!(state.targets[0].pos, starter.pos);
+    assert_eq!(state.snapshot(&physics).beat_judgement, "");
+
+    // Idle frames while waiting never spawn notes or move the round clock.
+    state.step(0.5, eye, miss_dir, &physics, false, false);
+    assert_eq!(state.elapsed, 0.0);
+    assert_eq!(state.targets.len(), 1);
+    assert_eq!(state.targets[0].pos, starter.pos);
+    assert_eq!(state.snapshot(&physics).time_remaining, 60.0);
+
+    // Hitting the opener starts the round: it is a normal hit with no timing
+    // judgement, and the note list is generated for the chosen duration.
+    let ev = start_tempo_round(&mut state, &physics, eye);
+    assert!(ev.shot_fired && !ev.beat_start);
+    assert!(state.targets.is_empty());
+    assert!(state.started);
+    assert_eq!(state.elapsed, 0.0);
+    let hud = state.snapshot(&physics);
+    assert_eq!(hud.score, 110, "100 base + 10 streak bonus");
+    assert_eq!(
+        (hud.hits, hud.shots, hud.misses, hud.streak, hud.best_streak),
+        (1, 1, 0, 1, 1)
+    );
+    assert_eq!(hud.beat_judgement, "");
+    assert_eq!(hud.beat_notes_hit, 0, "the opener is not a timed note");
+    assert_eq!(hud.beat_avg_timing_ms, 0.0);
+    assert_eq!(hud.beat_perfect_pct, 0.0);
+    assert_eq!(hud.beat_notes_total, 139);
+    assert_eq!(hud.time_remaining, 60.0);
+    assert!(!hud.beat_waiting);
+}
+
+#[test]
+fn tempo_spawns_at_fixed_bpm_and_judges_timing() {
+    let physics = test_physics();
+    let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+    let mut state = ExerciseState::new(1);
+    state.setup_mode(ExerciseMode::Tempo, true);
+    state.set_duration(30.0);
+    state.start_session();
+    start_tempo_round(&mut state, &physics, eye);
+
+    // First note: target appears 0.12 s after the opener hit, beat at 0.40 s.
+    tempo_idle_at(&mut state, 0.11, &physics, eye);
+    assert!(state.targets.is_empty());
+    tempo_idle_at(&mut state, 0.12, &physics, eye);
+    assert_eq!(state.targets.len(), 1);
+    let first = state.targets[0].clone();
+    let beat0 = first.beat_time.expect("tempo targets carry a beat time");
+    assert!((beat0 - 0.40).abs() < 1e-5);
+    assert_eq!(first.pos, state.tempo_notes[0].pos);
+    assert!((first.radius - 0.40).abs() < 1e-6);
+
+    // 20 ms after the beat is Perfect: 150 + 10 streak.
+    let ev = tempo_click_at(&mut state, 0, beat0 + 0.020, &physics, eye);
+    assert!(ev.hit && !ev.miss);
+    let hud = state.snapshot(&physics);
+    assert_eq!(hud.beat_judgement, "perfect");
+    assert_eq!(hud.beat_notes_hit, 1);
+    assert_eq!(hud.beat_notes_missed, 0);
+    assert!((hud.beat_last_timing_ms - 20.0).abs() < 0.1);
+    assert!((hud.beat_avg_timing_ms - 20.0).abs() < 0.1);
+    assert_eq!(hud.beat_perfect_pct, 100.0);
+    assert_eq!(hud.score, 110 + 150 + 20, "streak 2 before the bonus");
+    assert_eq!(
+        (hud.hits, hud.shots, hud.streak, hud.best_streak),
+        (2, 2, 2, 2)
+    );
+
+    // Second note: 60/140 s after the first beat.
+    let beat1 = beat0 + 60.0 / 140.0;
+    let spawn1 = beat1 - 0.28;
+    tempo_idle_at(&mut state, spawn1 - 0.008, &physics, eye);
+    assert!(state.targets.is_empty(), "second note is not due yet");
+    tempo_idle_at(&mut state, spawn1 + 0.001, &physics, eye);
+    assert_eq!(state.targets.len(), 1);
+    let second_beat = state.targets[0].beat_time.unwrap();
+    assert!((second_beat - beat1).abs() < 1e-4);
+
+    // 100 ms late is Good: 100 + 30 streak.
+    let ev = tempo_click_at(&mut state, 0, second_beat + 0.100, &physics, eye);
+    assert!(ev.hit && !ev.miss);
+    let hud = state.snapshot(&physics);
+    assert_eq!(hud.beat_judgement, "good");
+    assert_eq!(hud.beat_notes_hit, 2);
+    assert_eq!(hud.beat_perfect_pct, 50.0);
+    assert!((hud.beat_avg_timing_ms - 60.0).abs() < 0.1);
+    assert_eq!(hud.score, 280 + 100 + 30);
+    assert_eq!((hud.hits, hud.shots, hud.streak), (3, 3, 3));
+
+    // Third note: 160 ms late is OK: 50 + 40 streak (16% over Good window).
+    let beat2 = beat0 + 2.0 * 60.0 / 140.0;
+    let spawn2 = beat2 - 0.28;
+    tempo_idle_at(&mut state, spawn2 + 0.001, &physics, eye);
+    assert_eq!(state.targets.len(), 1);
+    let third_beat = state.targets[0].beat_time.unwrap();
+    assert!((third_beat - beat2).abs() < 1e-4);
+    let ev = tempo_click_at(&mut state, 0, third_beat + 0.160, &physics, eye);
+    assert!(ev.hit && !ev.miss);
+    let hud = state.snapshot(&physics);
+    assert_eq!(hud.beat_judgement, "ok");
+    assert_eq!(hud.beat_notes_hit, 3);
+    assert_eq!(hud.beat_notes_missed, 0);
+    assert!((hud.beat_perfect_pct - 100.0 / 3.0).abs() < 0.01);
+    assert!((hud.beat_avg_timing_ms - (20.0 + 100.0 + 160.0) / 3.0).abs() < 0.1);
+    assert_eq!(hud.score, 410 + 50 + 40);
+    assert_eq!(
+        (hud.hits, hud.shots, hud.streak, hud.best_streak),
+        (4, 4, 4, 4)
+    );
+    assert_eq!(hud.beat_bpm, 140.0);
+    assert_eq!(hud.beat_notes_total, 69);
+    assert!(!hud.beat_waiting);
+}
+
+#[test]
+fn tempo_out_of_window_expiry_and_empty_clicks_are_misses() {
+    let physics = test_physics();
+    let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+    let mut state = ExerciseState::new(1);
+    state.setup_mode(ExerciseMode::Tempo, true);
+    state.set_duration(30.0);
+    state.start_session();
+    start_tempo_round(&mut state, &physics, eye);
+
+    // Spawn the first target, then click it as early as it appears: 280 ms
+    // before its beat is outside the OK window, so it is a miss and vanishes.
+    tempo_idle_at(&mut state, 0.12, &physics, eye);
+    assert_eq!(state.targets.len(), 1);
+    let beat0 = state.targets[0].beat_time.unwrap();
+    let ev = tempo_click_at(&mut state, 0, 0.12, &physics, eye);
+    assert!(ev.miss && !ev.hit);
+    assert!(state.targets.is_empty());
+    let hud = state.snapshot(&physics);
+    assert_eq!(hud.beat_judgement, "miss");
+    assert_eq!(hud.beat_notes_hit, 0);
+    assert_eq!(hud.beat_notes_missed, 1);
+    assert!((hud.beat_last_timing_ms + 280.0).abs() < 0.5);
+    assert_eq!(hud.score, 110 - 25);
+    assert_eq!((hud.hits, hud.shots, hud.misses, hud.streak), (1, 2, 1, 0));
+
+    // Second note expires 0.22 s after its beat: missed note, no shot fired.
+    let beat1 = beat0 + 60.0 / 140.0;
+    tempo_idle_at(&mut state, beat1 - 0.28 + 0.001, &physics, eye);
+    assert_eq!(state.targets.len(), 1);
+    assert!((state.targets[0].beat_time.unwrap() - beat1).abs() < 1e-4);
+    let ev = tempo_idle_at(&mut state, beat1 + 0.225, &physics, eye);
+    assert!(ev.miss && !ev.shot_fired);
+    let hud = state.snapshot(&physics);
+    assert_eq!(hud.beat_judgement, "miss");
+    assert_eq!(hud.beat_notes_missed, 2);
+    assert_eq!(hud.score, 60);
+    assert_eq!(hud.streak, 0);
+    assert_eq!((hud.hits, hud.shots, hud.misses), (1, 2, 1));
+    // The expired target is gone; the next note (not yet due) is now up.
+    assert_eq!(state.targets.len(), 1);
+    let third = state.targets[0].clone();
+    let beat2 = third.beat_time.unwrap();
+    assert!((beat2 - (beat0 + 2.0 * 60.0 / 140.0)).abs() < 1e-4);
+
+    // Empty click while live: real shot and miss, target untouched.
+    let miss_dir = tempo_miss_dir(third.pos, eye);
+    let at_empty = beat1 + 0.225;
+    state.elapsed = at_empty;
+    let ev = state.step(0.0, eye, miss_dir, &physics, false, true);
+    assert!(ev.shot_fired && ev.miss && !ev.hit);
+    let hud = state.snapshot(&physics);
+    assert_eq!(hud.score, 60 - 25);
+    assert_eq!(
+        hud.beat_notes_missed, 2,
+        "empty clicks are not missed notes"
+    );
+    assert_eq!((hud.hits, hud.shots, hud.misses, hud.streak), (1, 3, 2, 0));
+    assert_eq!(state.targets.len(), 1, "an empty click never removes a bot");
+
+    // A late in-window hit (50 ms) keeps the round going and restores streak.
+    let ev = tempo_click_at(&mut state, 0, beat2 + 0.050, &physics, eye);
+    assert!(ev.hit && !ev.miss);
+    let hud = state.snapshot(&physics);
+    assert_eq!(hud.beat_judgement, "perfect");
+    assert_eq!(hud.beat_notes_hit, 1);
+    assert_eq!(hud.beat_notes_missed, 2);
+    assert_eq!(hud.beat_perfect_pct, 100.0);
+    assert!((hud.beat_avg_timing_ms - 50.0).abs() < 0.1);
+    assert_eq!(hud.score, 35 + 150 + 10);
+    assert_eq!((hud.hits, hud.shots, hud.misses, hud.streak), (2, 4, 2, 1));
+
+    // The score floor is 0: repeated misses never push it negative.
+    let at_floor = beat2 + 0.050;
+    for _ in 0..12 {
+        state.elapsed = at_floor;
+        let ev = state.step(0.0, eye, miss_dir, &physics, false, true);
+        assert!(ev.miss);
+    }
+    assert_eq!(state.score, 0);
+    assert_eq!(state.snapshot(&physics).score, 0);
+}
+
+#[test]
+fn tempo_positions_stay_in_zone_are_separated_and_retry_reshuffles() {
+    let physics = test_physics();
+    let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+    let mut state = ExerciseState::new(1);
+    state.setup_mode(ExerciseMode::Tempo, true);
+    state.set_duration(60.0);
+    state.start_session();
+
+    let starter_pos = state.targets[0].pos;
+    start_tempo_round(&mut state, &physics, eye);
+    let first = state.tempo_notes.clone();
+    assert_eq!(first.len(), 139, "60 s at 140 BPM");
+    assert_eq!(state.snapshot(&physics).beat_notes_total, 139);
+
+    let step = 60.0 / 140.0;
+    for (i, note) in first.iter().enumerate() {
+        assert_eq!(note.pos.z, -12.0);
+        assert!(
+            (-4.2..=4.2).contains(&note.pos.x),
+            "x out of zone: {note:?}"
+        );
+        assert!(
+            (0.85..=3.25).contains(&note.pos.y),
+            "y out of zone: {note:?}"
+        );
+        assert!((note.radius - 0.40).abs() < 1e-6);
+        assert!(
+            (note.time - (0.40 + i as f32 * step)).abs() < 1e-3,
+            "note {i} off the fixed 140 BPM grid"
+        );
+        assert!((note.spawn_at - (note.time - 0.28)).abs() < 1e-5);
+        assert!(note.time <= 60.0 - 0.15 + 1e-4);
+        if i > 0 {
+            let gap = note.pos.distance(first[i - 1].pos);
+            assert!(
+                gap >= 2.2 - 1e-3,
+                "consecutive tempo targets too close: {gap} ({note:?} vs {:?})",
+                first[i - 1]
+            );
+        }
+    }
+    assert!((first[0].time - 0.40).abs() < 1e-5);
+    assert!((first[0].spawn_at - 0.12).abs() < 1e-5);
+    let unique: std::collections::HashSet<(u32, u32)> = first
+        .iter()
+        .map(|n| (n.pos.x.to_bits(), n.pos.y.to_bits()))
+        .collect();
+    assert!(unique.len() > first.len() / 2, "positions look repeated");
+
+    // A retry re-arms a new random opener and reshuffles the whole sequence.
+    state.reset_session();
+    assert_eq!(state.targets.len(), 1);
+    assert_eq!(state.targets[0].beat_time, None);
+    assert_ne!(state.targets[0].pos, starter_pos);
+    state.start_session();
+    start_tempo_round(&mut state, &physics, eye);
+    let second = state.tempo_notes.clone();
+    assert_eq!(second.len(), first.len());
+    assert_ne!(
+        second[0].pos, first[0].pos,
+        "retry must reshuffle positions"
+    );
+    assert!(second != first, "retry must generate a new sequence");
+    for w in second.windows(2) {
+        assert!(w[1].pos.distance(w[0].pos) >= 2.2 - 1e-3);
+    }
+    for note in &second {
+        assert_eq!(note.pos.z, -12.0);
+        assert!((-4.2..=4.2).contains(&note.pos.x));
+        assert!((0.85..=3.25).contains(&note.pos.y));
+    }
+}
+
+#[test]
+fn tempo_uses_menu_duration_and_round_ends_at_it() {
+    let physics = test_physics();
+    let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+    let mut state = ExerciseState::new(3);
+    state.setup_mode(ExerciseMode::Tempo, true);
+
+    // 30 s: 69 notes, last one leaves the end margin free.
+    state.set_duration(30.0);
+    state.start_session();
+    start_tempo_round(&mut state, &physics, eye);
+    let hud = state.snapshot(&physics);
+    assert_eq!(hud.beat_bpm, 140.0);
+    assert_eq!(hud.beat_notes_total, 69);
+    assert_eq!(state.tempo_notes.len(), 69);
+    let last = state.tempo_notes.last().unwrap();
+    assert!(last.time <= 30.0 - 0.15 + 1e-4);
+    assert!(last.time > 30.0 - 0.15 - 0.43);
+    assert!(state.tempo_notes.iter().all(|n| n.spawn_at >= 0.12 - 1e-5));
+    assert_eq!(hud.time_remaining, 30.0);
+    assert!(!hud.beat_waiting);
+
+    // Reaching the chosen duration ends the round like any exercise.
+    let ev = tempo_idle_at(&mut state, 30.0, &physics, eye);
+    assert!(ev.session_finished);
+    assert!(state.finished && !state.active);
+    assert_eq!(state.snapshot(&physics).time_remaining, 0.0);
+
+    // Restart path: reset, change duration to 60 s, start, hit the opener.
+    state.reset_session();
+    state.set_duration(60.0);
+    state.start_session();
+    start_tempo_round(&mut state, &physics, eye);
+    let hud = state.snapshot(&physics);
+    assert_eq!(hud.beat_bpm, 140.0);
+    assert_eq!(hud.beat_notes_total, 139);
+    assert_eq!(hud.time_remaining, 60.0);
+    assert_eq!(hud.score, 110);
+    assert!(state
+        .tempo_notes
+        .iter()
+        .all(|n| n.time <= 60.0 - 0.15 + 1e-4));
+    assert!(!hud.beat_waiting);
 }

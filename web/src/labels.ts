@@ -88,6 +88,11 @@ export const MODE_META: Record<string, ModeMeta> = {
     category: "dynamic",
     description: "El resaltado tiene reloj: limpialo antes de que escape.",
   },
+  tempo: {
+    label: "Tempo",
+    category: "dynamic",
+    description: "Ritmo fijo sin canción: objetivos rápidos y al azar al compás.",
+  },
   tracking: {
     label: "Tracking",
     category: "tracking",

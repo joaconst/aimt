@@ -50,22 +50,24 @@ export function createHudController(crosshair: CrosshairOverlay): HudController 
       } else if (hud.mode === "switching") {
         hudExtraLabel.textContent = "LÍNEA";
         hudExtra.textContent = `${hud.guide_pct.toFixed(0)}%`;
-      } else if (hud.mode === "beat") {
+      } else if (hud.mode === "beat" || hud.mode === "tempo") {
         hudExtraLabel.textContent = "TIMING";
         hudExtra.textContent =
-          hud.hits > 0 ? `${Math.round(hud.beat_avg_timing_ms)}ms` : "--";
+          hud.beat_notes_hit > 0 ? `${Math.round(hud.beat_avg_timing_ms)}ms` : "--";
       } else {
         hudExtraLabel.textContent = "RACHA";
         hudExtra.textContent = String(hud.streak);
       }
 
-      const beatVisible = locked && hud.mode === "beat";
+      const beatVisible =
+        locked && (hud.mode === "beat" || hud.mode === "tempo");
       beatHudEl.classList.toggle("hidden", !beatVisible);
       // While the starter target is up the song is silent at 0: point the
       // player to the centered target instead of leaving them guessing.
+      // Tempo has its own random opener and no song, so no hint there.
       beatStartHintEl.classList.toggle(
         "hidden",
-        !(beatVisible && hud.beat_waiting)
+        !(beatVisible && hud.mode === "beat" && hud.beat_waiting)
       );
       if (beatVisible) {
         beatHudBpm.textContent =
