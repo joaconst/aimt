@@ -40,6 +40,7 @@ impl ExerciseState {
             grid_slot: None,
             visible_since: Some(self.clock),
             is_highlighted: false,
+            beat_time: None,
         });
     }
 }

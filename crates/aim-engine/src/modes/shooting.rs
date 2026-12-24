@@ -48,6 +48,13 @@ impl ExerciseState {
             }
         }
 
+        // Rhythm mode judges the shot against the target's beat time instead
+        // of the generic hit/respawn flow.
+        if self.mode.is_beat() {
+            self.resolve_beat_shot(best_idx, eye, shot_dir, wall_hit_dist, events);
+            return;
+        }
+
         if let Some(idx) = best_idx {
             // The first hit starts the round: time, score and accuracy begin
             // with this shot.
@@ -193,6 +200,7 @@ impl ExerciseState {
                     self.start_priority_window();
                 }
                 ExerciseMode::HeadshotOnly => self.spawn_headhunter_target(HEADSHOT_RADIUS),
+                ExerciseMode::Beat => {}
             }
         } else {
             if self.started {

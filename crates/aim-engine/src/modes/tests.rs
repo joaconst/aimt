@@ -1574,11 +1574,15 @@ fn remaining_new_modes_are_registered() {
         ("strafe_track", ExerciseMode::StrafeTrack),
         ("priority_switch", ExerciseMode::PrioritySwitch),
         ("headshot_only", ExerciseMode::HeadshotOnly),
+        ("beat", ExerciseMode::Beat),
     ] {
         assert_eq!(ExerciseMode::from_str_id(id), mode);
         assert_eq!(mode.as_str(), id);
     }
     assert!(ExerciseMode::StrafeTrack.allows_movement());
+    assert!(ExerciseMode::Beat.is_beat());
+    assert!(!ExerciseMode::Beat.allows_movement());
+    assert!(!ExerciseMode::Beat.is_tracking());
     assert!(ExerciseMode::StrafeTrack.forces_counter_strafe());
     assert!(ExerciseMode::StrafeTrack.is_tracking());
     assert!(ExerciseMode::StrafeTrack.scores_only_while_moving());
@@ -1700,4 +1704,319 @@ fn headhunter_mini_only_scores_the_small_head_sphere() {
     assert!(events.hit);
     assert_eq!(state.hits, 1);
     assert_eq!(state.targets.len(), 1);
+}
+
+/// Hits the centered start target to begin a waiting Beat round.
+fn start_beat_round(state: &mut ExerciseState, physics: &PlayerPhysics, eye: Vec3) -> FrameEvents {
+    assert!(
+        state.snapshot(physics).beat_waiting,
+        "a fresh Beat round must wait for the start target"
+    );
+    let ev = state.step(0.016, eye, Vec3::NEG_Z, physics, false, true);
+    assert!(ev.hit && ev.beat_start);
+    ev
+}
+
+#[test]
+fn beat_mode_spawns_on_lead_judges_timing_and_finishes_on_song_clock() {
+    let mut state = ExerciseState::new(1);
+    state.setup_mode(ExerciseMode::Beat, true);
+    // The fixed-duration selector must not override the beatmap duration.
+    state.set_duration(30.0);
+    state.set_beatmap(120.0, &[1.0, 1.5, 2.0], &[0.9, 0.5, 0.9], 2.4);
+    assert!((state.duration - 2.4).abs() < 1e-6);
+    state.start_session();
+
+    let physics = test_physics();
+    let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+    start_beat_round(&mut state, &physics, eye);
+
+    // Before the lead window (beat 1.0 - 0.28 = 0.72) there are no targets.
+    state.set_song_time(0.5);
+    state.step(0.016, eye, Vec3::NEG_Z, &physics, false, false);
+    assert!(state.targets.is_empty());
+
+    // At 0.72 the first target appears, tagged with its beat time.
+    state.set_song_time(0.72);
+    state.step(0.016, eye, Vec3::NEG_Z, &physics, false, false);
+    assert_eq!(state.targets.len(), 1);
+    let target = state.targets[0].clone();
+    assert_eq!(target.beat_time, Some(1.0));
+
+    // A shot 10 ms after the beat is Perfect.
+    state.set_song_time(1.01);
+    let dir = (target.pos - eye).normalize();
+    let ev = state.step(0.016, eye, dir, &physics, true, true);
+    assert!(ev.hit);
+    let hud = state.snapshot(&physics);
+    assert_eq!(hud.beat_judgement, "perfect");
+    assert_eq!(hud.beat_notes_hit, 1);
+    assert!(hud.beat_avg_timing_ms < 55.0);
+    assert_eq!(hud.beat_bpm, 120.0);
+    assert!(hud.beat_notes_total >= 3);
+
+    // The next target spawns on its lead; letting it expire is a missed note.
+    state.set_song_time(1.30);
+    state.step(0.016, eye, Vec3::NEG_Z, &physics, false, false);
+    assert_eq!(state.targets.len(), 1);
+    state.set_song_time(1.80);
+    let ev = state.step(0.016, eye, Vec3::NEG_Z, &physics, false, false);
+    assert!(ev.miss);
+    assert_eq!(state.snapshot(&physics).beat_notes_missed, 1);
+    assert_eq!(state.streak, 0);
+
+    // Reaching the song duration ends the round.
+    state.set_song_time(2.4);
+    let ev = state.step(0.016, eye, Vec3::NEG_Z, &physics, false, false);
+    assert!(ev.session_finished);
+    assert!(state.finished);
+    assert!(!state.active);
+}
+
+#[test]
+fn beat_mode_judges_good_ok_early_shots_and_retries_are_identical() {
+    let physics = test_physics();
+    let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+
+    // Good: 100 ms after the beat. OK: 160 ms after the next one.
+    let mut state = ExerciseState::new(2);
+    state.setup_mode(ExerciseMode::Beat, true);
+    state.set_beatmap(120.0, &[1.0, 2.0, 3.0], &[0.5, 0.5, 0.5], 4.0);
+    state.start_session();
+    start_beat_round(&mut state, &physics, eye);
+
+    state.set_song_time(0.72);
+    state.step(0.016, eye, Vec3::NEG_Z, &physics, false, false);
+    let first = state.targets[0].clone();
+    state.set_song_time(1.10);
+    let ev = state.step(
+        0.016,
+        eye,
+        (first.pos - eye).normalize(),
+        &physics,
+        true,
+        true,
+    );
+    assert!(ev.hit);
+    assert_eq!(state.snapshot(&physics).beat_judgement, "good");
+
+    state.set_song_time(1.72);
+    state.step(0.016, eye, Vec3::NEG_Z, &physics, false, false);
+    let second = state.targets[0].clone();
+    assert_eq!(second.beat_time, Some(2.0));
+    state.set_song_time(2.16);
+    let ev = state.step(
+        0.016,
+        eye,
+        (second.pos - eye).normalize(),
+        &physics,
+        true,
+        true,
+    );
+    assert!(ev.hit);
+    let hud = state.snapshot(&physics);
+    assert_eq!(hud.beat_judgement, "ok");
+    assert_eq!(hud.beat_notes_hit, 2);
+    assert_eq!(hud.beat_perfect_pct, 0.0);
+    assert!(hud.beat_avg_timing_ms > 90.0 && hud.beat_avg_timing_ms < 160.0);
+
+    // Early click 250 ms before the beat misses and removes the target.
+    state.set_song_time(2.72);
+    state.step(0.016, eye, Vec3::NEG_Z, &physics, false, false);
+    let third = state.targets[0].clone();
+    assert_eq!(third.beat_time, Some(3.0));
+    state.set_song_time(2.75);
+    let ev = state.step(
+        0.016,
+        eye,
+        (third.pos - eye).normalize(),
+        &physics,
+        true,
+        true,
+    );
+    assert!(ev.miss);
+    assert!(!ev.hit);
+    let hud = state.snapshot(&physics);
+    assert_eq!(hud.beat_judgement, "miss");
+    assert_eq!(hud.beat_notes_hit, 2);
+    assert_eq!(hud.beat_notes_missed, 1);
+    assert_eq!(state.streak, 0);
+
+    // Retrying the same beatmap yields the same level geometry.
+    let before: Vec<(f32, u8)> = state.beat_notes.iter().map(|n| (n.time, n.slot)).collect();
+    state.reset_session();
+    state.start_session();
+    start_beat_round(&mut state, &physics, eye);
+    state.set_song_time(0.72);
+    state.step(0.016, eye, Vec3::NEG_Z, &physics, false, false);
+    assert_eq!(state.targets.len(), 1);
+    assert_eq!(state.targets[0].beat_time, Some(before[0].0));
+    assert_eq!(state.targets[0].grid_slot, Some(before[0].1 as usize));
+}
+
+#[test]
+fn beat_waiting_starter_gates_clock_and_ignores_empty_clicks() {
+    let physics = test_physics();
+    let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+    let mut state = ExerciseState::new(4);
+    state.setup_mode(ExerciseMode::Beat, true);
+    state.set_beatmap(120.0, &[1.0, 2.0], &[0.5, 0.5], 3.0);
+    state.start_session();
+
+    let hud = state.snapshot(&physics);
+    assert!(hud.active && hud.beat_waiting);
+    assert_eq!(hud.time_remaining, 3.0);
+    assert_eq!(state.targets.len(), 1, "only the start target is armed");
+    let starter = state.targets[0].clone();
+    assert_eq!(starter.beat_time, None);
+    assert_eq!(starter.pos, Vec3::new(0.0, PLAYER_EYE_HEIGHT, -12.0));
+    assert!((starter.radius - 0.55).abs() < 1e-6);
+
+    // Empty clicks while waiting count for nothing and leave the clock at 0.
+    state.set_song_time(1.0);
+    let ev = state.step(
+        0.016,
+        eye,
+        Vec3::new(0.35, 0.2, -1.0).normalize(),
+        &physics,
+        false,
+        true,
+    );
+    assert!(ev.shot_fired);
+    assert!(!ev.hit && !ev.miss && !ev.beat_start);
+    assert_eq!(
+        (state.shots, state.misses, state.hits, state.score),
+        (0, 0, 0, 0)
+    );
+    assert_eq!(state.elapsed, 0.0);
+    assert!(state.snapshot(&physics).beat_waiting);
+    assert_eq!(state.targets.len(), 1, "the start target never expires");
+    assert_eq!(state.targets[0].beat_time, None);
+
+    // Idle frames while waiting never spawn notes or advance the clock.
+    state.set_song_time(2.5);
+    state.step(0.016, eye, Vec3::NEG_Z, &physics, false, false);
+    assert_eq!(state.targets.len(), 1);
+    assert_eq!(state.elapsed, 0.0);
+    assert!(state.snapshot(&physics).beat_waiting);
+
+    // Hitting the center target starts the round and clears the beat clock.
+    let ev = state.step(0.016, eye, Vec3::NEG_Z, &physics, false, true);
+    assert!(ev.hit && ev.beat_start && !ev.miss);
+    assert!(state.targets.is_empty());
+    let hud = state.snapshot(&physics);
+    assert!(!hud.beat_waiting);
+    assert_eq!((state.shots, state.misses, state.hits), (0, 0, 0));
+    assert_eq!(state.beat_song_time, 0.0);
+    assert_eq!(state.elapsed, 0.0);
+
+    // Once live, the song clock drives spawning as usual.
+    state.set_song_time(0.72);
+    state.step(0.016, eye, Vec3::NEG_Z, &physics, false, false);
+    assert_eq!(state.targets.len(), 1);
+    assert_eq!(state.targets[0].beat_time, Some(1.0));
+    assert!(!state.snapshot(&physics).beat_waiting);
+    assert!(state.snapshot(&physics).time_remaining < 3.0);
+}
+
+#[test]
+fn beat_restart_rearms_starter_and_paused_state_is_preserved() {
+    let physics = test_physics();
+    let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+    let mut state = ExerciseState::new(5);
+    state.setup_mode(ExerciseMode::Beat, true);
+    state.set_beatmap(120.0, &[1.0, 2.0, 3.0], &[0.5, 0.5, 0.5], 4.0);
+    state.start_session();
+    start_beat_round(&mut state, &physics, eye);
+
+    // Paused before the starter is hit: start_session keeps waiting, no music.
+    let mut waiting = ExerciseState::new(6);
+    waiting.setup_mode(ExerciseMode::Beat, true);
+    waiting.set_beatmap(120.0, &[1.0, 2.0], &[0.5, 0.5], 3.0);
+    waiting.start_session();
+    waiting.start_session();
+    let hud = waiting.snapshot(&physics);
+    assert!(hud.active && hud.beat_waiting);
+    assert_eq!(waiting.targets.len(), 1);
+    assert_eq!(waiting.targets[0].beat_time, None);
+
+    // Play a note, then "pause and resume": progress and live targets stay.
+    state.set_song_time(0.72);
+    state.step(0.016, eye, Vec3::NEG_Z, &physics, false, false);
+    let first = state.targets[0].clone();
+    state.set_song_time(1.01);
+    let ev = state.step(
+        0.016,
+        eye,
+        (first.pos - eye).normalize(),
+        &physics,
+        true,
+        true,
+    );
+    assert!(ev.hit);
+    state.start_session();
+    let hud = state.snapshot(&physics);
+    assert!(!hud.beat_waiting);
+    assert_eq!(hud.beat_notes_hit, 1);
+    assert!(hud.score > 0);
+    assert!(!state.started || state.targets.iter().all(|t| t.beat_time.is_some()));
+
+    // Restart: reset + start arms only the starter and zeroes the stats.
+    state.reset_session();
+    state.start_session();
+    let hud = state.snapshot(&physics);
+    assert!(hud.active && hud.beat_waiting);
+    assert_eq!(hud.score, 0);
+    assert_eq!(hud.time_remaining, 4.0);
+    assert_eq!(state.targets.len(), 1);
+    assert_eq!(state.targets[0].beat_time, None);
+    assert_eq!(
+        state.targets[0].pos,
+        Vec3::new(0.0, PLAYER_EYE_HEIGHT, -12.0)
+    );
+    start_beat_round(&mut state, &physics, eye);
+
+    // Changing the beatmap while active cancels the round; next start re-arms.
+    state.set_song_time(0.72);
+    state.step(0.016, eye, Vec3::NEG_Z, &physics, false, false);
+    assert_eq!(state.targets.len(), 1);
+    state.set_beatmap(100.0, &[1.0, 2.0], &[0.5, 0.5], 3.0);
+    let hud = state.snapshot(&physics);
+    assert!(!hud.active && !hud.beat_waiting);
+    assert_eq!(state.targets.len(), 1);
+    assert_eq!(state.targets[0].beat_time, None);
+    state.start_session();
+    assert!(state.snapshot(&physics).beat_waiting);
+    start_beat_round(&mut state, &physics, eye);
+    assert_eq!(state.snapshot(&physics).beat_notes_total, 2);
+}
+
+#[test]
+fn beat_clear_beatmap_removes_level_and_cancels_round() {
+    let physics = test_physics();
+    let eye = Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0);
+    let mut state = ExerciseState::new(7);
+    state.setup_mode(ExerciseMode::Beat, true);
+    state.set_beatmap(120.0, &[1.0, 2.0], &[0.5, 0.5], 3.0);
+    state.start_session();
+    start_beat_round(&mut state, &physics, eye);
+    state.set_song_time(0.72);
+    state.step(0.016, eye, Vec3::NEG_Z, &physics, false, false);
+    assert_eq!(state.targets.len(), 1);
+
+    state.clear_beatmap();
+    assert!(!state.has_beatmap());
+    assert!(state.beat_notes.is_empty());
+    assert_eq!(state.beat_bpm, 0.0);
+    assert_eq!(state.beat_duration, 0.0);
+    let hud = state.snapshot(&physics);
+    assert!(!hud.active && !hud.beat_waiting);
+    assert_eq!(hud.beat_notes_total, 0);
+    assert_eq!(hud.beat_bpm, 0.0);
+    assert!(state.targets.is_empty());
+
+    // Starting without a beatmap must not arm a starter.
+    state.start_session();
+    assert!(state.targets.is_empty());
+    assert!(!state.snapshot(&physics).beat_waiting);
 }

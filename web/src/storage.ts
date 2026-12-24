@@ -1,3 +1,4 @@
+import { beatStorageKey } from "./beat-context";
 import { MODE_META } from "./labels";
 import { isSoundProfile, type SoundProfile } from "./sound-profiles";
 import {
@@ -14,6 +15,7 @@ const STORAGE_CH = "aimt_crosshair";
 const STORAGE_CH_LIBRARY = "aimt_crosshair_library";
 const STORAGE_DURATION = "aimt_session_duration";
 const STORAGE_MODE = "aimt_last_mode";
+const STORAGE_EXERCISE_MODE = "aimt_last_exercise_mode";
 const STORAGE_SOUND_PROFILE = "aimt_sound_profile";
 const STORAGE_VOLUME = "aimt_volume";
 const STORAGE_TARGET_COLOR = "aimt_target_color";
@@ -60,6 +62,28 @@ export function saveLastMode(mode: string): void {
   }
 }
 
+/**
+ * Last non-rhythm exercise selected. The Ritmo tab restores this when the
+ * player returns to Ejercicios, and boot keeps it behind the beat mode.
+ */
+export function loadLastExerciseMode(): string {
+  try {
+    const raw = localStorage.getItem(STORAGE_EXERCISE_MODE);
+    return raw && raw !== "beat" && Object.hasOwn(MODE_META, raw) ? raw : "aim_grid";
+  } catch {
+    return "aim_grid";
+  }
+}
+
+export function saveLastExerciseMode(mode: string): void {
+  if (!Object.hasOwn(MODE_META, mode) || mode === "beat") return;
+  try {
+    localStorage.setItem(STORAGE_EXERCISE_MODE, mode);
+  } catch {
+    // Private mode or quota: the menu still works, it just won't remember.
+  }
+}
+
 /** SFX personalities offered in the settings tab. */
 export function loadSoundProfile(): SoundProfile {
   const raw = localStorage.getItem(STORAGE_SOUND_PROFILE);
@@ -89,7 +113,11 @@ export function saveVolume(value: number): void {
 export const DEFAULT_TARGET_COLOR_INDEX = PRESET_COLORS.length - 1;
 
 export function loadTargetColorIndex(): number {
-  const value = Number(localStorage.getItem(STORAGE_TARGET_COLOR));
+  // `Number(null)` is 0 (white): check for a missing value so an untouched
+  // profile falls back to the classic red, as DEFAULT_TARGET_COLOR_INDEX says.
+  const raw = localStorage.getItem(STORAGE_TARGET_COLOR);
+  if (raw === null || raw.trim() === "") return DEFAULT_TARGET_COLOR_INDEX;
+  const value = Number(raw);
   return Number.isInteger(value) && value >= 0 && value < PRESET_COLORS.length
     ? value
     : DEFAULT_TARGET_COLOR_INDEX;
@@ -105,11 +133,33 @@ export function saveTargetColorIndex(value: number): void {
 
 /**
  * Storage key for a mode at a given duration. 60 s keeps the original mode
- * key so records saved before the selector existed remain valid.
+ * key so records saved before the selector existed remain valid. Rhythm
+ * records are keyed per loaded song instead (duration is the song itself).
  */
 export function sessionKey(mode: string, duration: number): string {
+  if (mode === "beat") return beatStorageKey();
   const seconds = Math.round(duration);
   return seconds === 60 ? mode : `${mode}@${seconds}`;
+}
+
+const STORAGE_BEAT_OFFSET = "aimt_beat_offset_ms";
+
+/** Sync calibration in milliseconds (-200..200); positive shifts beats later. */
+export function loadBeatOffsetMs(): number {
+  const value = Number(localStorage.getItem(STORAGE_BEAT_OFFSET));
+  if (!Number.isFinite(value)) return 0;
+  return Math.min(200, Math.max(-200, Math.round(value / 5) * 5));
+}
+
+export function saveBeatOffsetMs(value: number): void {
+  try {
+    localStorage.setItem(
+      STORAGE_BEAT_OFFSET,
+      String(Math.min(200, Math.max(-200, Math.round(value / 5) * 5)))
+    );
+  } catch {
+    // Private mode or quota: calibration still applies to this round.
+  }
 }
 
 export function loadSensitivity(): number | null {

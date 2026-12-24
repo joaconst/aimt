@@ -1,4 +1,5 @@
 import { refreshBestBadges } from "./badges";
+import { getBeatSong } from "./beat-context";
 import { byId } from "./dom";
 import { mountFriendsPanel } from "./friends-panel";
 import { recordHudSession } from "./history";
@@ -74,9 +75,12 @@ export function renderSummary(hud: HudSnapshot, menuDuration = hud.duration): vo
   const sumHitsDelta = byId<HTMLElement>("sum-hits-delta");
   const sumExtraDelta = byId<HTMLElement>("sum-extra-delta");
   const sumPeekLine = byId<HTMLElement>("sum-peek-line");
+  const sumFriends = byId<HTMLElement>("sum-friends");
+  const sumCompareNote = byId<HTMLElement>("sum-compare-note");
 
   const duration = Math.round(hud.duration);
   const key = sessionKey(hud.mode, duration);
+  const isBeat = hud.mode === "beat";
 
   // Record must be read before saving the new score.
   const bests = loadBests();
@@ -88,7 +92,13 @@ export function renderSummary(hud: HudSnapshot, menuDuration = hud.duration): vo
 
   const previous = loadLastSessions()[key];
 
-  sumTitle.textContent = `${MODE_LABELS[hud.mode] || hud.mode} · ${duration}s`;
+  const beatSong = isBeat ? getBeatSong() : null;
+  sumTitle.textContent = isBeat
+    ? `${MODE_LABELS.beat} · ${beatSong?.name ?? "Canción"}`
+    : `${MODE_LABELS[hud.mode] || hud.mode} · ${duration}s`;
+  sumCompareNote.textContent = isBeat
+    ? "Deltas comparados con tu última sesión de esta canción."
+    : "Deltas comparados con tu última sesión de este modo y duración.";
   sumScore.textContent = String(hud.score);
   sumAcc.textContent = `${hud.accuracy_pct.toFixed(1)}%`;
   sumHits.textContent = isTrackingMode(hud.mode)
@@ -97,11 +107,13 @@ export function renderSummary(hud: HudSnapshot, menuDuration = hud.duration): vo
 
   const isHold = hud.mode === "hold" || hud.mode === "priority_switch";
   const isSwitching = hud.mode === "switching";
-  sumPeekLine.classList.toggle("hidden", !isHold && !isSwitching);
+  sumPeekLine.classList.toggle("hidden", !isHold && !isSwitching && !isBeat);
   if (isSwitching) {
     sumPeekLine.textContent = `Línea guía: ${hud.guide_pct.toFixed(1)}%`;
   } else if (isHold) {
     sumPeekLine.textContent = `Apariciones: ${hud.peeks} · Resueltas: ${hud.peek_wins} · Fallos: ${hud.peek_failures}`;
+  } else if (isBeat) {
+    sumPeekLine.textContent = `Perfectos: ${hud.beat_perfect_pct.toFixed(0)}% · Beats: ${hud.beat_notes_total} · Errados: ${hud.beat_notes_missed}`;
   }
 
   const extra = extraStat(hud.mode);
@@ -151,12 +163,16 @@ export function renderSummary(hud: HudSnapshot, menuDuration = hud.duration): vo
   summaryProgress.render(hud.mode, duration);
 
   // Uploads the round (best score only) and reads the friends board for this
-  // exact mode + duration. Failures stay local to this section.
-  mountFriendsPanel(byId<HTMLElement>("sum-friends"), hud.mode, duration, {
-    submit: hud,
-    limit: 5,
-    variant: "summary",
-  });
+  // exact mode + duration. Failures stay local to this section. Rhythm rounds
+  // stay out of the friends ranking (per-song records are local only).
+  sumFriends.classList.toggle("hidden", isBeat);
+  if (!isBeat) {
+    mountFriendsPanel(sumFriends, hud.mode, duration, {
+      submit: hud,
+      limit: 5,
+      variant: "summary",
+    });
+  }
 
   menuOverlay.classList.add("hidden");
   summaryModal.classList.remove("hidden");

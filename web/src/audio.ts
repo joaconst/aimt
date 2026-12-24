@@ -37,6 +37,11 @@ export class SoundEngine implements SfxBus {
     window.setTimeout(() => this.playHit(0), 60);
   }
 
+  /** Shared AudioContext (created lazily and resumed). Music playback reuses it. */
+  context(): AudioContext | null {
+    return this.ensureContext();
+  }
+
   tone(voice: ToneVoice): void {
     const ctx = this.ctx;
     const master = this.master;

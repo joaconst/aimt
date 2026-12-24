@@ -1,10 +1,11 @@
-export type ModeCategory = "static" | "dynamic" | "tracking" | "movement";
+export type ModeCategory = "static" | "dynamic" | "tracking" | "movement" | "rhythm";
 
 export const CATEGORY_LABELS: Record<ModeCategory, string> = {
   static: "Precisión estática",
   dynamic: "Clicking dinámico",
   tracking: "Tracking",
   movement: "Movimiento y ángulos",
+  rhythm: "Ritmo",
 };
 
 export interface ModeMeta {
@@ -111,6 +112,11 @@ export const MODE_META: Record<string, ModeMeta> = {
     label: "Angle Hold",
     category: "movement",
     description: "Rendija angosta: dispará antes de que cruce.",
+  },
+  beat: {
+    label: "Ritmo",
+    category: "rhythm",
+    description: "Elegí una canción y derribá objetivos al beat.",
   },
 };
 

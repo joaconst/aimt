@@ -42,6 +42,14 @@ export function extraStat(mode: string): StatDescriptor {
       lowerIsBetter: false,
     };
   }
+  if (mode === "beat") {
+    return {
+      label: "Timing promedio",
+      short: "Timing",
+      format: ms,
+      lowerIsBetter: true,
+    };
+  }
   return {
     label: "Mejor racha",
     short: "Racha",
@@ -60,6 +68,9 @@ export function extraValue(hud: HudSnapshot): number | null {
   }
   if (hud.mode === "priority_switch") {
     return hud.peek_wins;
+  }
+  if (hud.mode === "beat") {
+    return hud.hits > 0 ? hud.beat_avg_timing_ms : null;
   }
   return hud.best_streak;
 }

@@ -21,6 +21,7 @@ impl ExerciseState {
                     grid_slot: Some(row * COLS + col),
                     visible_since: Some(self.clock),
                     is_highlighted: false,
+                    beat_time: None,
                 });
             }
         }

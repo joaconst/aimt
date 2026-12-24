@@ -3,6 +3,7 @@ import init, { AimEngine } from "./wasm/aim_engine";
 import { RawInputController } from "./input";
 import { SoundEngine } from "./audio";
 import { setupAudioSettings } from "./audio-settings";
+import { setupBeatPanel } from "./beat-panel";
 import { CrosshairOverlay } from "./crosshair";
 import { refreshBestBadges } from "./badges";
 import { setupCrosshairEditor } from "./crosshair-panel";
@@ -13,15 +14,18 @@ import { createHudController } from "./hud";
 import { consumeInviteFromUrl } from "./leaderboard";
 import { CATEGORY_LABELS, MODE_META } from "./labels";
 import { createMenuSync, setupMenuTabs } from "./menu";
+import { MusicPlayer } from "./music";
 import { createProgressPanel } from "./progress";
 import {
   clearProgress,
   loadBests,
   loadCrosshair,
   loadDuration,
+  loadLastExerciseMode,
   loadLastMode,
   loadSensitivity,
   saveDuration,
+  saveLastExerciseMode,
   saveLastMode,
   saveSensitivity,
   sessionKey,
@@ -41,23 +45,41 @@ async function bootstrap(): Promise<void> {
   const engine = new AimEngine("arena-canvas");
 
   const sound = new SoundEngine();
+  const music = new MusicPlayer(sound);
   const initialCrosshair = loadCrosshair();
   const crosshair = new CrosshairOverlay(initialCrosshair);
 
   const menuOverlay = document.getElementById("menu-overlay")!;
   const summaryModal = document.getElementById("summary-modal")!;
   const hudEl = document.getElementById("hud")!;
+  const beatHudEl = document.getElementById("beat-hud")!;
   const strafeHudEl = document.getElementById("strafe-hud")!;
   const peekHudEl = document.getElementById("peek-hud")!;
   const lockHintEl = document.getElementById("lock-hint")!;
+  const beatStartHintEl = byId<HTMLElement>("beat-start-hint");
   const clickShield = byId<HTMLElement>("click-shield");
 
   let sessionDuration: SessionDuration = loadDuration();
   let currentMode = loadLastMode();
+  let lastExerciseMode = loadLastExerciseMode();
 
   consumeInviteFromUrl();
 
-  setupMenuTabs("modes");
+  // Boot straight into Ritmo when that was the last mode; otherwise Ejercicios.
+  // The initial callback fires before `selectMode`/panel variables exist, so
+  // tab navigation stays inert until the boot sequence marks it ready.
+  let modeNavReady = false;
+  setupMenuTabs(currentMode === "beat" ? "beat" : "modes", (target) => {
+    if (!modeNavReady) return;
+    if (target === "beat") {
+      // Ritmo tab selects the rhythm mode.
+      selectMode("beat");
+    } else if (target === "modes" && currentMode === "beat") {
+      // Leaving Ritmo through Ejercicios restores the last non-beat exercise.
+      selectMode(lastExerciseMode);
+    }
+    // Mira / Ajustes keep the current mode, so a paused Ritmo round survives.
+  });
   const syncMenuState = createMenuSync(engine);
 
   /* --------------------------------------------------------------- menu */
@@ -81,6 +103,7 @@ async function bootstrap(): Promise<void> {
     row.setAttribute("aria-pressed", String(active));
   }
   const playBtn = byId<HTMLButtonElement>("play-btn");
+  const durationControl = document.querySelector<HTMLElement>(".duration-control");
   const durationButtons = Array.from(
     document.querySelectorAll<HTMLButtonElement>(".duration-option")
   );
@@ -91,6 +114,7 @@ async function bootstrap(): Promise<void> {
   const heroNew = byId<HTMLElement>("hero-new");
   const heroDesc = byId<HTMLElement>("hero-desc");
   const heroDuration = byId<HTMLElement>("hero-duration");
+  const heroDurationSuffix = byId<HTMLElement>("hero-duration-suffix");
   const heroBest = byId<HTMLElement>("hero-best");
 
   const numberFmt = new Intl.NumberFormat("es-AR");
@@ -99,18 +123,51 @@ async function bootstrap(): Promise<void> {
   const modeProgress = createProgressPanel(modeProgressEl, { height: 64 });
 
   const friendsRailEl = byId<HTMLElement>("friends-rail");
-  const friendsRail = mountFriendsPanel(friendsRailEl, currentMode, sessionDuration, {
-    variant: "rail",
-    limit: 12,
+  // Rhythm stays out of the friends ranking; mount the rail on a ranked mode
+  // so booting straight into Ritmo never fetches a beat board.
+  const friendsRail = mountFriendsPanel(
+    friendsRailEl,
+    currentMode === "beat" ? "aim_grid" : currentMode,
+    sessionDuration,
+    {
+      variant: "rail",
+      limit: 12,
+    }
+  );
+
+  const beatPanel = setupBeatPanel({
+    engine,
+    music,
+    onChange: () => {
+      updateHero();
+      refreshBestBadges(sessionDuration);
+      modeProgress.render(currentMode, sessionDuration);
+      syncMenuState();
+    },
   });
+
+  /** Rhythm rounds last the whole song and have no friends rail or duration. */
+  function syncModeChrome(): void {
+    const beat = currentMode === "beat";
+    durationControl?.classList.toggle("hidden", beat);
+    friendsRailEl.classList.toggle("hidden", beat);
+  }
 
   function updateHero(): void {
     const meta = MODE_META[currentMode];
+    const isBeat = currentMode === "beat";
     heroCategory.textContent = meta ? CATEGORY_LABELS[meta.category] : "Entrenamiento";
     heroName.textContent = meta ? meta.label : currentMode;
     heroNew.classList.toggle("hidden", !meta?.isNew);
     heroDesc.textContent = meta ? meta.description : "";
-    heroDuration.textContent = String(sessionDuration);
+    if (isBeat) {
+      // Records are per loaded song, so there is no round length to show.
+      heroDuration.textContent = "de la canción";
+      heroDurationSuffix.classList.add("hidden");
+    } else {
+      heroDuration.textContent = String(sessionDuration);
+      heroDurationSuffix.classList.remove("hidden");
+    }
     const best = loadBests()[sessionKey(currentMode, sessionDuration)];
     heroBest.textContent = best !== undefined ? numberFmt.format(best) : "—";
     heroBest.classList.toggle("is-empty", best === undefined);
@@ -131,6 +188,7 @@ async function bootstrap(): Promise<void> {
 
   /** Applies the chosen length without touching a round that is already live. */
   function syncDuration(): void {
+    if (currentMode === "beat") return;
     if (!isRoundActive()) engine.set_duration(sessionDuration);
   }
 
@@ -138,18 +196,25 @@ async function bootstrap(): Promise<void> {
     if (!mode || mode === currentMode) return;
     currentMode = mode;
     saveLastMode(mode);
+    if (mode !== "beat") {
+      lastExerciseMode = mode;
+      saveLastExerciseMode(mode);
+    }
+    music.stop();
     for (const row of modeRows) {
       const active = row.dataset.mode === mode;
       row.classList.toggle("active", active);
       row.setAttribute("aria-pressed", String(active));
     }
     engine.set_mode(currentMode, true);
-    engine.set_duration(sessionDuration);
+    if (currentMode !== "beat") engine.set_duration(sessionDuration);
     engine.render_idle();
+    syncModeChrome();
     syncMenuState();
     updateHero();
+    refreshBestBadges(sessionDuration);
     modeProgress.render(currentMode, sessionDuration);
-    friendsRail.update(currentMode, sessionDuration);
+    if (currentMode !== "beat") friendsRail.update(currentMode, sessionDuration);
   }
 
   const savedSens = loadSensitivity();
@@ -203,6 +268,38 @@ async function bootstrap(): Promise<void> {
     canvas,
     (locked) => {
       if (locked) {
+        if (currentMode === "beat") {
+          if (!beatPanel.hasSong()) {
+            // Without a song there is no rhythm clock: release the lock and
+            // ask for a file (also covers clicks on the arena).
+            document.exitPointerLock();
+            beatPanel.prompt();
+            return;
+          }
+          roundFinishing = false;
+          clickShield.classList.add("hidden");
+          menuOverlay.classList.add("hidden");
+          summaryModal.classList.add("hidden");
+          hudEl.classList.remove("hidden");
+          lockHintEl.classList.remove("hidden");
+          music.unlock();
+          const snapshot = engine.get_hud_state() as HudSnapshot;
+          if (!snapshot.active || snapshot.finished) {
+            // Fresh round: silent at 0 until the centered start target is hit.
+            engine.reset_session();
+            engine.start_session();
+            music.stop();
+          } else if (snapshot.beat_waiting) {
+            // Paused before hitting the start target: keep waiting in silence.
+            engine.start_session();
+            music.stop();
+          } else {
+            // Paused mid-song: continue from the paused point, no start target.
+            engine.start_session();
+            music.resume();
+          }
+          return;
+        }
         roundFinishing = false;
         clickShield.classList.add("hidden");
         menuOverlay.classList.add("hidden");
@@ -214,22 +311,43 @@ async function bootstrap(): Promise<void> {
         engine.start_session();
       } else {
         hudEl.classList.add("hidden");
+        beatHudEl.classList.add("hidden");
+        beatStartHintEl.classList.add("hidden");
         strafeHudEl.classList.add("hidden");
         peekHudEl.classList.add("hidden");
         lockHintEl.classList.add("hidden");
+        if (currentMode === "beat") music.pause();
         if (summaryModal.classList.contains("hidden")) {
           menuOverlay.classList.remove("hidden");
           syncMenuState();
           // Back from a paused round: refresh the rail now that it is visible.
-          friendsRail.update(currentMode, sessionDuration);
+          // Rhythm rounds are not ranked.
+          if (currentMode !== "beat") friendsRail.update(currentMode, sessionDuration);
         }
       }
     },
     () => {
       if (isGuarded()) return;
       engine.reset_session();
-      engine.set_duration(sessionDuration);
-      engine.start_session();
+      if (currentMode === "beat") {
+        // Restart re-arms the start target: silent at 0 until it is hit.
+        engine.start_session();
+        music.stop();
+      } else {
+        engine.set_duration(sessionDuration);
+        engine.start_session();
+      }
+    },
+    () => {
+      if (currentMode === "beat") {
+        if (!beatPanel.hasSong()) {
+          beatPanel.prompt();
+          return false;
+        }
+        // Arena click doubles as the gesture that unlocks the shared AudioContext.
+        music.unlock();
+      }
+      return true;
     }
   );
 
@@ -253,7 +371,7 @@ async function bootstrap(): Promise<void> {
       refreshBestBadges(next);
       updateHero();
       modeProgress.render(currentMode, sessionDuration);
-      friendsRail.update(currentMode, sessionDuration);
+      if (currentMode !== "beat") friendsRail.update(currentMode, sessionDuration);
     });
   }
 
@@ -293,6 +411,15 @@ async function bootstrap(): Promise<void> {
 
   playBtn.addEventListener("click", () => {
     if (isGuarded()) return;
+    if (currentMode === "beat") {
+      if (beatPanel.isLoading()) return;
+      if (!beatPanel.hasSong()) {
+        beatPanel.prompt();
+        return;
+      }
+      // The click is the user gesture that lets the song AudioContext run.
+      music.unlock();
+    }
     void input.requestLock();
   });
 
@@ -301,7 +428,13 @@ async function bootstrap(): Promise<void> {
     summaryModal.classList.add("hidden");
     roundFinishing = false;
     engine.reset_session();
-    engine.set_duration(sessionDuration);
+    if (currentMode === "beat") {
+      // Retry waits on the start target again, with the song silent at 0.
+      music.stop();
+      music.unlock();
+    } else {
+      engine.set_duration(sessionDuration);
+    }
     void input.requestLock();
   });
 
@@ -311,22 +444,25 @@ async function bootstrap(): Promise<void> {
     roundFinishing = false;
     menuOverlay.classList.remove("hidden");
     engine.reset_session();
-    engine.set_duration(sessionDuration);
+    music.stop();
+    if (currentMode !== "beat") engine.set_duration(sessionDuration);
     engine.render_idle();
     syncMenuState();
     modeProgress.render(currentMode, sessionDuration);
-    friendsRail.update(currentMode, sessionDuration);
+    if (currentMode !== "beat") friendsRail.update(currentMode, sessionDuration);
     updateHero();
   });
 
   updateDurationUI();
-  engine.set_duration(sessionDuration);
+  if (currentMode !== "beat") engine.set_duration(sessionDuration);
   refreshBestBadges(sessionDuration);
   updateHero();
   modeProgress.render(currentMode, sessionDuration);
   engine.set_mode(currentMode, true);
   engine.render_idle();
+  syncModeChrome();
   syncMenuState();
+  modeNavReady = true;
 
   let lastTime = performance.now();
   function frame(now: number): void {
@@ -335,6 +471,7 @@ async function bootstrap(): Promise<void> {
 
     if (input.isLocked && !roundFinishing) {
       const f = input.consumeFrameInput();
+      if (currentMode === "beat") engine.set_song_time(music.songTime());
       const res = engine.tick(
         dt,
         f.dx,
@@ -344,6 +481,10 @@ async function bootstrap(): Promise<void> {
         f.mouseJustPressed
       ) as TickResult;
 
+      if (res.events.beat_start) {
+        // The centered start target was hit: the song begins from 0.
+        void music.play(0);
+      }
       if (res.events.shot_fired) {
         sound.playShot();
         firingPulse = 1;
@@ -358,6 +499,9 @@ async function bootstrap(): Promise<void> {
 
       if (res.events.session_finished) {
         roundFinishing = true;
+        // The song may still be playing (round capped at 5 min) or the player
+        // may already have ended; stop it either way.
+        music.stop();
         beginEndOfRoundGuard();
         renderSummary(res.hud, sessionDuration);
         updateHero();

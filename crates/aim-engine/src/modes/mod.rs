@@ -4,6 +4,7 @@ use serde::Serialize;
 use crate::physics::{PlayerPhysics, PLAYER_EYE_HEIGHT};
 use crate::raycast::{has_line_of_sight, intersect_ray_sphere, nearest_wall_hit, Aabb};
 
+mod beat_mode;
 mod bounce;
 mod dynamic;
 mod micro;
@@ -229,6 +230,7 @@ pub enum ExerciseMode {
     StrafeTrack,
     PrioritySwitch,
     HeadshotOnly,
+    Beat,
 }
 
 /// Phases of a single Angle Hold enemy: waiting behind cover, crossing the
@@ -261,6 +263,7 @@ impl ExerciseMode {
             "strafe_track" => Self::StrafeTrack,
             "priority_switch" => Self::PrioritySwitch,
             "headshot_only" => Self::HeadshotOnly,
+            "beat" => Self::Beat,
             _ => Self::AimGrid,
         }
     }
@@ -286,6 +289,7 @@ impl ExerciseMode {
             Self::StrafeTrack => "strafe_track",
             Self::PrioritySwitch => "priority_switch",
             Self::HeadshotOnly => "headshot_only",
+            Self::Beat => "beat",
         }
     }
 
@@ -323,6 +327,11 @@ impl ExerciseMode {
     pub fn is_headshot_only(&self) -> bool {
         matches!(self, Self::HeadshotOnly)
     }
+
+    /// Rhythm mode driven by a precomputed song beatmap.
+    pub fn is_beat(&self) -> bool {
+        matches!(self, Self::Beat)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -335,6 +344,8 @@ pub struct Target {
     pub grid_slot: Option<usize>,
     pub visible_since: Option<f32>,
     pub is_highlighted: bool,
+    /// Rhythm mode: song time at which this target's beat lands.
+    pub beat_time: Option<f32>,
 }
 
 /// Visual marker left on a wall when a shot misses. Hits are audio-only.
@@ -378,6 +389,8 @@ pub struct FrameEvents {
     pub move_penalty: bool,
     pub tracking_tick: bool,
     pub session_finished: bool,
+    /// Rhythm mode: the centered start target was hit and the song may begin.
+    pub beat_start: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -415,6 +428,24 @@ pub struct HudSnapshot {
     pub guide_pct: f32,
     /// Switching guide: true while the crosshair is outside the corridor.
     pub guide_off: bool,
+    /// Rhythm mode: detected tempo of the loaded song (0 when none).
+    pub beat_bpm: f32,
+    /// Rhythm mode: mean absolute timing error of timed hits, in ms.
+    pub beat_avg_timing_ms: f32,
+    /// Rhythm mode: signed timing error of the last judged beat, in ms.
+    pub beat_last_timing_ms: f32,
+    /// Rhythm mode: "perfect" | "good" | "ok" | "miss" | "".
+    pub beat_judgement: String,
+    /// Rhythm mode: share of timed hits that landed inside the Perfect window.
+    pub beat_perfect_pct: f32,
+    /// Rhythm mode: notes in the generated level (0 outside the mode).
+    pub beat_notes_total: u32,
+    /// Rhythm mode: notes hit on time.
+    pub beat_notes_hit: u32,
+    /// Rhythm mode: notes missed (expired, early or outside the window).
+    pub beat_notes_missed: u32,
+    /// Rhythm mode: the round is live but waits for the centered start target.
+    pub beat_waiting: bool,
 }
 
 /// Fast deterministic PRNG for target spawns and spread sampling.
@@ -540,6 +571,21 @@ pub struct ExerciseState {
     priority_left: f32,
     /// Priority Switch: length of the current focus window.
     priority_window: f32,
+    /// Rhythm mode: generated level notes (kept across retries and modes).
+    beat_notes: Vec<super::beat::BeatNote>,
+    /// Rhythm mode: index of the next note to spawn.
+    beat_cursor: usize,
+    /// Rhythm mode: clock source, set from the song player every frame.
+    beat_song_time: f32,
+    /// Rhythm mode: tempo shown in the HUD.
+    beat_bpm: f32,
+    /// Rhythm mode: round length from the beatmap (also keeps `duration`).
+    beat_duration: f32,
+    beat_perfect: u32,
+    beat_missed: u32,
+    beat_timing_sum: f32,
+    beat_last_timing_ms: f32,
+    beat_judgement: String,
 }
 
 impl ExerciseState {
@@ -598,6 +644,16 @@ impl ExerciseState {
             switch_guide_off: false,
             priority_left: PRIORITY_WINDOW_BASE,
             priority_window: PRIORITY_WINDOW_BASE,
+            beat_notes: Vec::new(),
+            beat_cursor: 0,
+            beat_song_time: 0.0,
+            beat_bpm: 0.0,
+            beat_duration: 0.0,
+            beat_perfect: 0,
+            beat_missed: 0,
+            beat_timing_sum: 0.0,
+            beat_last_timing_ms: 0.0,
+            beat_judgement: String::new(),
         };
         s.setup_mode(ExerciseMode::AimGrid, true);
         s
@@ -606,12 +662,20 @@ impl ExerciseState {
     pub fn setup_mode(&mut self, mode: ExerciseMode, counter_strafe_enabled: bool) {
         self.mode = mode;
         self.counter_strafe_enabled = counter_strafe_enabled;
+        if mode.is_beat() && self.beat_duration > 0.0 {
+            self.duration = self.beat_duration;
+        }
         self.reset_session();
     }
 
     /// Changes the round length. Existing progress is kept, so callers should
     /// only apply this while a round is idle or before starting the next one.
     pub fn set_duration(&mut self, seconds: f32) {
+        // Rhythm rounds always last as long as the song.
+        if self.mode.is_beat() && self.beat_duration > 0.0 {
+            self.duration = self.beat_duration;
+            return;
+        }
         self.duration = seconds.clamp(5.0, 600.0);
         if self.elapsed > self.duration {
             self.elapsed = self.duration;
@@ -677,6 +741,13 @@ impl ExerciseState {
         self.switch_guide_off = false;
         self.priority_left = PRIORITY_WINDOW_BASE;
         self.priority_window = PRIORITY_WINDOW_BASE;
+        self.beat_cursor = 0;
+        self.beat_song_time = 0.0;
+        self.beat_perfect = 0;
+        self.beat_missed = 0;
+        self.beat_timing_sum = 0.0;
+        self.beat_last_timing_ms = 0.0;
+        self.beat_judgement.clear();
 
         self.build_arena_geometry();
         self.spawn_initial_targets();
@@ -687,6 +758,11 @@ impl ExerciseState {
             self.reset_session();
         }
         self.active = true;
+        if self.mode.is_beat() && !self.started {
+            // Rhythm rounds stay silent at 0 until the player hits the centered
+            // start target (fresh start, restart, or paused-before-start).
+            self.spawn_beat_starter();
+        }
     }
 
     fn build_arena_geometry(&mut self) {
@@ -743,7 +819,26 @@ impl ExerciseState {
                 }
             }
         }
-        if self.started {
+        if self.mode.is_beat() {
+            if !self.started {
+                // Waiting on the start target: the song clock stays frozen at
+                // 0 and only the starter can be hit. Empty clicks are ignored.
+                self.elapsed = 0.0;
+                if mouse_just_pressed {
+                    self.handle_single_shot(eye, aim_dir, physics, &mut events);
+                }
+                return events;
+            }
+            // Rhythm mode runs on the song clock instead of accumulated dt.
+            self.elapsed = self.beat_song_time.clamp(0.0, self.duration);
+            if self.duration > 0.0 && self.beat_song_time >= self.duration {
+                self.elapsed = self.duration;
+                self.active = false;
+                self.finished = true;
+                events.session_finished = true;
+                return events;
+            }
+        } else if self.started {
             self.elapsed += dt;
             if self.elapsed >= self.duration {
                 self.elapsed = self.duration;
@@ -845,6 +940,47 @@ impl ExerciseState {
                 0.0
             },
             guide_off: self.mode == ExerciseMode::Switching && self.switch_guide_off,
+            beat_bpm: if self.mode.is_beat() {
+                self.beat_bpm
+            } else {
+                0.0
+            },
+            beat_avg_timing_ms: if self.mode.is_beat() && self.hits > 0 {
+                self.beat_timing_sum / self.hits as f32
+            } else {
+                0.0
+            },
+            beat_last_timing_ms: if self.mode.is_beat() {
+                self.beat_last_timing_ms
+            } else {
+                0.0
+            },
+            beat_judgement: if self.mode.is_beat() {
+                self.beat_judgement.clone()
+            } else {
+                String::new()
+            },
+            beat_perfect_pct: if self.mode.is_beat() && self.hits > 0 {
+                (self.beat_perfect as f32 / self.hits as f32 * 100.0).clamp(0.0, 100.0)
+            } else {
+                0.0
+            },
+            beat_notes_total: if self.mode.is_beat() {
+                self.beat_notes.len() as u32
+            } else {
+                0
+            },
+            beat_notes_hit: if self.mode.is_beat() { self.hits } else { 0 },
+            beat_notes_missed: if self.mode.is_beat() {
+                self.beat_missed
+            } else {
+                0
+            },
+            beat_waiting: self.mode.is_beat()
+                && self.has_beatmap()
+                && self.active
+                && !self.started
+                && !self.finished,
         }
     }
 

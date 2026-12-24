@@ -45,10 +45,13 @@ export class RawInputController {
   constructor(
     private canvas: HTMLCanvasElement,
     private onLockChange: (locked: boolean) => void,
-    private onRestartShortcut: () => void
+    private onRestartShortcut: () => void,
+    /** Runs on arena clicks before locking; returning false cancels the lock. */
+    private beforeLock?: () => boolean
   ) {
     this.canvas.addEventListener("click", () => {
       if (this.uiBlocked()) return;
+      if (this.beforeLock && !this.beforeLock()) return;
       void this.requestLock();
     });
 

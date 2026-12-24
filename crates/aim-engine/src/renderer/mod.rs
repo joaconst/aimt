@@ -6,6 +6,7 @@ use crate::camera::ValorantCamera;
 use crate::modes::{
     ExerciseMode, ExerciseState, HOLD_WALL_INNER_X, SWITCH_GUIDE_TOLERANCE_DEG, SWITCH_TRACE_TTL,
 };
+use crate::palette::ArenaAccent;
 use crate::visuals::{target_highlight, target_tint};
 
 use materials::{rgb, GridStyle, Material};
@@ -136,9 +137,12 @@ impl GlRenderer {
                 camera.position.y,
                 camera.position.z,
             );
+            // Background accent tones follow the player's target colour so
+            // the arena and the menu accent stay in the same family.
+            let palette = ArenaAccent::from_target(state.target_color);
             let top = rgb(0x04070c);
-            let horizon = rgb(0x0c202b);
-            let glow_color = rgb(0x0e3540) * 0.20;
+            let horizon = palette.horizon;
+            let glow_color = palette.glow;
             gl.uniform_3_f32(self.bg_uniforms.top.as_ref(), top.x, top.y, top.z);
             gl.uniform_3_f32(
                 self.bg_uniforms.horizon.as_ref(),
@@ -163,14 +167,14 @@ impl GlRenderer {
 
             gl.use_program(Some(self.mesh_prog));
             self.set_eye(camera.position);
-            let fog = rgb(0x0b1a24);
+            let fog = palette.fog;
             gl.uniform_3_f32(self.mesh_uniforms.fog_color.as_ref(), fog.x, fog.y, fog.z);
             gl.uniform_1_f32(self.mesh_uniforms.fog_density.as_ref(), 0.022);
 
             let floor = Material::floor(
                 rgb(0x0a1019),
                 GridStyle {
-                    color: rgb(0x1a4a55),
+                    color: palette.grid,
                     minor_scale: 2.0,
                     major_scale: 10.0,
                     intensity: 0.50,
@@ -179,9 +183,9 @@ impl GlRenderer {
             );
             let back_wall = Material::solid(rgb(0x162333), 0.0);
             let side_wall = Material::solid(rgb(0x1a2a3c), 0.0);
-            let trim = Material::glow(rgb(0x2a4256), 0.12);
+            let trim = Material::glow(palette.trim, 0.12);
             let seam = Material::solid(rgb(0x101c2a), 0.0);
-            let accent = Material::glow(rgb(0x0a5f59), 0.20);
+            let accent = Material::glow(palette.accent, 0.20);
             let cover = Material::solid(rgb(0x1d2a3b), 0.15);
 
             // Arena floor, backstop and side walls.

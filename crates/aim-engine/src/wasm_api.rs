@@ -3,10 +3,19 @@ use serde::Serialize;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 
+use crate::beat::{analyze_track as analyze_pcm, BeatAnalysis};
 use crate::camera::ValorantCamera;
 use crate::modes::{ExerciseMode, ExerciseState, FrameEvents, HudSnapshot};
 use crate::physics::{PlayerPhysics, PLAYER_EYE_HEIGHT};
 use crate::renderer::GlRenderer;
+
+/// Analyzes mono PCM samples (`f32`, range -1..1) and returns the detected
+/// tempo, beat grid and strengths: `{ bpm, offset_ms, duration, beats }`.
+#[wasm_bindgen]
+pub fn analyze_track(samples: &[f32], sample_rate: u32) -> Result<JsValue, JsValue> {
+    let analysis: BeatAnalysis = analyze_pcm(samples, sample_rate);
+    serde_wasm_bindgen::to_value(&analysis).map_err(|e| JsValue::from_str(&e.to_string()))
+}
 
 #[derive(Serialize)]
 struct TickOutput {
@@ -80,6 +89,26 @@ impl AimEngine {
 
     pub fn set_counter_strafe(&mut self, enabled: bool) {
         self.state.counter_strafe_enabled = enabled;
+    }
+
+    /// Rhythm mode: rebuilds the generated level from beat times and
+    /// strengths (the frontend applies its offset/BPM tweaks beforehand).
+    pub fn set_beatmap(&mut self, bpm: f32, times: Vec<f32>, strengths: Vec<f32>, duration: f32) {
+        self.state.set_beatmap(bpm, &times, &strengths, duration);
+    }
+
+    pub fn has_beatmap(&self) -> bool {
+        self.state.has_beatmap()
+    }
+
+    /// Drops the loaded rhythm level and cancels an active Beat round.
+    pub fn clear_beatmap(&mut self) {
+        self.state.clear_beatmap();
+    }
+
+    /// Sets the song position (seconds) used as the rhythm clock.
+    pub fn set_song_time(&mut self, seconds: f32) {
+        self.state.set_song_time(seconds);
     }
 
     /// Sets the round length in seconds (clamped by the engine).

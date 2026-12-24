@@ -21,6 +21,11 @@ export function createHudController(crosshair: CrosshairOverlay): HudController 
   const peekHudLabel = byId<HTMLElement>("peek-hud-label");
   const peekBarFill = byId<HTMLElement>("peek-bar-fill");
   const peekStatus = byId<HTMLElement>("peek-status");
+  const beatHudEl = byId<HTMLElement>("beat-hud");
+  const beatStartHintEl = byId<HTMLElement>("beat-start-hint");
+  const beatHudBpm = byId<HTMLElement>("beat-hud-bpm");
+  const beatHudJudgement = byId<HTMLElement>("beat-hud-judgement");
+  const beatHudTiming = byId<HTMLElement>("beat-hud-timing");
 
   return {
     update(hud: HudSnapshot, firingPulse: number, locked: boolean): void {
@@ -45,9 +50,37 @@ export function createHudController(crosshair: CrosshairOverlay): HudController 
       } else if (hud.mode === "switching") {
         hudExtraLabel.textContent = "LÍNEA";
         hudExtra.textContent = `${hud.guide_pct.toFixed(0)}%`;
+      } else if (hud.mode === "beat") {
+        hudExtraLabel.textContent = "TIMING";
+        hudExtra.textContent =
+          hud.hits > 0 ? `${Math.round(hud.beat_avg_timing_ms)}ms` : "--";
       } else {
         hudExtraLabel.textContent = "RACHA";
         hudExtra.textContent = String(hud.streak);
+      }
+
+      const beatVisible = locked && hud.mode === "beat";
+      beatHudEl.classList.toggle("hidden", !beatVisible);
+      // While the starter target is up the song is silent at 0: point the
+      // player to the centered target instead of leaving them guessing.
+      beatStartHintEl.classList.toggle(
+        "hidden",
+        !(beatVisible && hud.beat_waiting)
+      );
+      if (beatVisible) {
+        beatHudBpm.textContent =
+          hud.beat_bpm > 0 ? `${hud.beat_bpm.toFixed(0)} BPM` : "-- BPM";
+        const judgement = hud.beat_judgement;
+        beatHudJudgement.textContent = judgement ? judgement.toUpperCase() : "—";
+        beatHudJudgement.className = `beat-hud-judgement${
+          judgement ? ` is-${judgement}` : ""
+        }`;
+        if (judgement) {
+          const ms = Math.round(hud.beat_last_timing_ms);
+          beatHudTiming.textContent = `${ms > 0 ? "+" : ""}${ms} ms`;
+        } else {
+          beatHudTiming.textContent = "-- ms";
+        }
       }
 
       const movementMode = usesAdMovement(hud.mode);

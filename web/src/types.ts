@@ -26,6 +26,16 @@ export interface HudSnapshot {
   peek_failures: number;
   guide_pct: number;
   guide_off: boolean;
+  beat_bpm: number;
+  beat_avg_timing_ms: number;
+  beat_last_timing_ms: number;
+  beat_judgement: "perfect" | "good" | "ok" | "miss" | "";
+  beat_perfect_pct: number;
+  beat_notes_total: number;
+  beat_notes_hit: number;
+  beat_notes_missed: number;
+  /** Round is live but the song waits for the centered start target. */
+  beat_waiting: boolean;
 }
 
 export interface TickResult {
@@ -37,5 +47,7 @@ export interface TickResult {
     move_penalty: boolean;
     tracking_tick: boolean;
     session_finished: boolean;
+    /** Centered start target hit: song playback may begin at 0. */
+    beat_start: boolean;
   };
 }

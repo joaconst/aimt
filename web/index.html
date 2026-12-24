@@ -6,7 +6,7 @@
     <title>AIMT — Aim Trainer Web</title>
     <meta
       name="description"
-      content="Entrenador de aim en el navegador: 16 modos de precisión, tracking y movimiento, sensibilidad ajustable, ranking de amigos y arena WebGL2."
+      content="Entrenador de aim en el navegador: 20 modos de precisión, tracking, movimiento y ritmo con tu música, sensibilidad ajustable, ranking de amigos y arena WebGL2."
     />
     <meta name="application-name" content="AIMT" />
     <meta name="theme-color" content="#0b0b0b" />
@@ -16,7 +16,7 @@
     <meta property="og:title" content="AIMT — Aim Trainer Web" />
     <meta
       property="og:description"
-      content="Entrenador de aim en el navegador: 16 modos de precisión, tracking y movimiento, sensibilidad ajustable, ranking de amigos y arena WebGL2."
+      content="Entrenador de aim en el navegador: 20 modos de precisión, tracking, movimiento y ritmo con tu música, sensibilidad ajustable, ranking de amigos y arena WebGL2."
     />
     <meta name="twitter:card" content="summary" />
     <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
@@ -59,6 +59,18 @@
           <span id="hud-extra" class="hud-value">0</span>
         </div>
       </header>
+
+      <!-- Rhythm mode readout: tempo, last judgement and signed timing error -->
+      <div id="beat-hud" class="beat-hud hidden" aria-hidden="true">
+        <span id="beat-hud-bpm" class="beat-hud-bpm">-- BPM</span>
+        <span id="beat-hud-judgement" class="beat-hud-judgement">—</span>
+        <span id="beat-hud-timing" class="beat-hud-timing">-- ms</span>
+      </div>
+
+      <!-- Rhythm mode: shown until the centered start target is hit -->
+      <div id="beat-start-hint" class="beat-start-hint hidden" aria-hidden="true">
+        Hacé click en el blanco del centro para arrancar la canción
+      </div>
 
       <!-- Counter-Strafe Velocity Indicator (visible in A-D / Picking) -->
       <div id="strafe-hud" class="strafe-hud hidden">
@@ -191,7 +203,7 @@
               </p>
             </div>
             <div class="mode-hero-best">
-              <span class="mode-hero-best-label">Mejor <span id="hero-duration">60</span>s</span>
+              <span class="mode-hero-best-label">Mejor <span id="hero-duration">60</span><span id="hero-duration-suffix">s</span></span>
               <strong id="hero-best">—</strong>
             </div>
             <section
@@ -212,6 +224,17 @@
               data-tab-target="modes"
             >
               Ejercicios
+            </button>
+            <button
+              id="tab-btn-beat"
+              class="menu-tab"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="tab-beat"
+              data-tab-target="beat"
+            >
+              Ritmo
             </button>
             <button
               id="tab-btn-crosshair"
@@ -347,12 +370,123 @@
                       </button>
                     </div>
                   </section>
+
                 </div>
               </div>
 
               <p class="sheet-note">
                 Los récords se guardan por modo y duración. Cambiá entre 30s y 60s para ver la
                 otra tabla.
+              </p>
+            </section>
+
+            <section
+              id="tab-beat"
+              class="tab-panel beat-tab hidden"
+              role="tabpanel"
+              aria-labelledby="tab-btn-beat"
+            >
+              <section id="beat-panel" class="beat-panel" aria-labelledby="beat-panel-title">
+                <div class="beat-panel-head">
+                  <div class="beat-panel-heading">
+                    <h2 id="beat-panel-title" class="section-title">Ritmo</h2>
+                    <p class="settings-hint">
+                      Poné una canción y seguí sus beats. Se analiza y queda guardada en tu
+                      navegador; no se sube a ningún lado. La ronda dura toda la canción
+                      (máximo 5 minutos) y cada canción guarda su propio récord.
+                    </p>
+                  </div>
+                  <div class="beat-panel-actions">
+                    <input
+                      id="beat-file"
+                      class="beat-file-input"
+                      type="file"
+                      accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac"
+                      multiple
+                      hidden
+                    />
+                    <button id="beat-pick" class="btn-mini beat-pick-btn" type="button">
+                      Agregar canción
+                    </button>
+                  </div>
+                </div>
+
+                <section class="beat-library" aria-labelledby="beat-library-title">
+                  <div class="beat-library-head">
+                    <h3 id="beat-library-title" class="ch-group-title">Mis canciones</h3>
+                    <span id="beat-library-count" class="ch-library-count">0</span>
+                  </div>
+                  <ul id="beat-library-list" class="beat-library-list hidden"></ul>
+                  <p id="beat-empty" class="beat-empty">
+                    Todavía no cargaste ninguna canción. Agregá un audio (MP3, WAV, OGG, M4A
+                    o FLAC) de hasta 40 MB.
+                  </p>
+                </section>
+
+                <div id="beat-loaded" class="beat-loaded hidden">
+                  <div class="beat-song">
+                    <strong id="beat-song-name" class="beat-song-name"></strong>
+                    <span id="beat-song-meta" class="beat-song-meta"></span>
+                  </div>
+                  <div class="beat-fields">
+                    <label class="ch-field">
+                      <span class="ch-field-head">
+                        <span>BPM</span>
+                        <span id="beat-bpm-detected" class="beat-bpm-detected"
+                          >Detectado: --</span
+                        >
+                      </span>
+                      <input
+                        id="beat-bpm-input"
+                        class="beat-bpm-input"
+                        type="number"
+                        min="60"
+                        max="200"
+                        step="0.1"
+                        value="120"
+                      />
+                    </label>
+                    <div class="ch-field beat-offset-field">
+                      <div class="ch-field-head">
+                        <label for="beat-offset">Offset de sincronía</label>
+                        <span class="beat-offset-controls">
+                          <output id="beat-offset-out">0 ms</output>
+                          <button
+                            id="beat-offset-reset"
+                            class="btn-mini beat-offset-reset"
+                            type="button"
+                            title="Restablecer el offset a 0 ms"
+                            aria-label="Restablecer el offset a 0 ms"
+                          >
+                            0
+                          </button>
+                        </span>
+                      </div>
+                      <input
+                        id="beat-offset"
+                        type="range"
+                        min="-200"
+                        max="200"
+                        step="5"
+                        value="0"
+                        aria-label="Offset de sincronía en milisegundos"
+                      />
+                    </div>
+                  </div>
+                  <p class="beat-offset-help">
+                    <strong>+</strong> = los beats suenan más tarde · <strong>−</strong> = más
+                    temprano. Por defecto es 0 ms porque el navegador ya compensa la latencia
+                    de salida.
+                  </p>
+                </div>
+
+                <p id="beat-status" class="beat-status" aria-live="polite"></p>
+              </section>
+
+              <p class="sheet-note">
+                Cada ronda arranca cuando hacés click en el blanco del centro; la canción
+                suena desde 0. En pausa podés cambiar de canción, ajustar el BPM o el offset:
+                la ronda en curso se reinicia y vuelve a esperar el blanco central.
               </p>
             </section>
 
@@ -724,7 +858,7 @@
             class="progress-host"
             aria-label="Progreso del modo"
           ></section>
-          <p class="summary-compare-note">
+          <p id="sum-compare-note" class="summary-compare-note">
             Deltas comparados con tu última sesión de este modo y duración.
           </p>
           <div class="actions">

@@ -25,6 +25,7 @@ impl ExerciseState {
             grid_slot: Some(slot),
             visible_since: Some(self.clock),
             is_highlighted: false,
+            beat_time: None,
         });
     }
 
@@ -40,9 +41,7 @@ impl ExerciseState {
             }
         }
 
-        let candidates: Vec<usize> = (0..SWITCH_SLOTS)
-            .filter(|slot| !occupied[*slot])
-            .collect();
+        let candidates: Vec<usize> = (0..SWITCH_SLOTS).filter(|slot| !occupied[*slot]).collect();
         if candidates.is_empty() {
             return None;
         }

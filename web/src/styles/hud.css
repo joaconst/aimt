@@ -156,4 +156,87 @@
   z-index: 15;
 }
 
+/* Rhythm mode: tempo, last judgement and signed timing error. */
+.beat-hud {
+  position: fixed;
+  top: 82px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 250px;
+  justify-content: center;
+  padding: 6px 14px;
+  background: rgba(11, 15, 23, 0.78);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+  z-index: 15;
+  font-variant-numeric: tabular-nums;
+}
+
+.beat-hud-bpm {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.beat-hud-judgement {
+  min-width: 78px;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+.beat-hud-judgement.is-perfect {
+  color: var(--ok);
+}
+
+.beat-hud-judgement.is-good {
+  color: #f5b942;
+}
+
+.beat-hud-judgement.is-ok {
+  color: var(--text);
+}
+
+.beat-hud-judgement.is-miss {
+  color: var(--accent);
+}
+
+.beat-hud-timing {
+  min-width: 56px;
+  text-align: right;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+/* Rhythm mode: centered callout while the song waits for the start target. */
+.beat-start-hint {
+  position: fixed;
+  top: calc(50% + 78px);
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 32px);
+  padding: 7px 16px;
+  background: rgba(11, 15, 23, 0.86);
+  border: 1px solid var(--ok);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: center;
+  pointer-events: none;
+  z-index: 16;
+}
+
 

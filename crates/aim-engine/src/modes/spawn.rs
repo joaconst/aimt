@@ -52,6 +52,7 @@ impl ExerciseState {
                     grid_slot: None,
                     visible_since: None,
                     is_highlighted: false,
+                    beat_time: None,
                 });
             }
             ExerciseMode::Reflex => {
@@ -93,6 +94,7 @@ impl ExerciseState {
             ExerciseMode::HeadshotOnly => {
                 self.spawn_headhunter_target(HEADSHOT_RADIUS);
             }
+            ExerciseMode::Beat => self.spawn_beat_starter(),
         }
     }
 
@@ -157,6 +159,7 @@ impl ExerciseState {
             grid_slot: Some(slot),
             visible_since: None,
             is_highlighted: false,
+            beat_time: None,
         });
     }
 
@@ -187,6 +190,7 @@ impl ExerciseState {
             grid_slot: Some(slot),
             visible_since: None,
             is_highlighted: false,
+            beat_time: None,
         });
     }
 
@@ -294,6 +298,7 @@ impl ExerciseState {
             grid_slot: None,
             visible_since: Some(self.clock),
             is_highlighted: false,
+            beat_time: None,
         });
     }
 
@@ -329,6 +334,7 @@ impl ExerciseState {
             grid_slot: None,
             visible_since: Some(self.clock),
             is_highlighted: false,
+            beat_time: None,
         });
     }
 
@@ -389,6 +395,7 @@ impl ExerciseState {
             grid_slot: None,
             visible_since: Some(self.clock),
             is_highlighted: false,
+            beat_time: None,
         });
     }
 
@@ -419,6 +426,7 @@ impl ExerciseState {
             grid_slot: None,
             visible_since: Some(self.clock),
             is_highlighted: false,
+            beat_time: None,
         });
     }
 
@@ -459,6 +467,7 @@ impl ExerciseState {
             grid_slot: None,
             visible_since: None,
             is_highlighted: false,
+            beat_time: None,
         });
     }
 
@@ -478,6 +487,7 @@ impl ExerciseState {
             grid_slot: None,
             visible_since: Some(self.clock),
             is_highlighted: false,
+            beat_time: None,
         });
     }
 }

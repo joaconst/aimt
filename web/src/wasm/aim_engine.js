@@ -12,6 +12,12 @@ export class AimEngine {
         wasm.__wbg_aimengine_free(ptr, 0);
     }
     /**
+     * Drops the loaded rhythm level and cancels an active Beat round.
+     */
+    clear_beatmap() {
+        wasm.aimengine_clear_beatmap(this.__wbg_ptr);
+    }
+    /**
      * @returns {number}
      */
     get_duration() {
@@ -34,6 +40,13 @@ export class AimEngine {
     get_sensitivity() {
         const ret = wasm.aimengine_get_sensitivity(this.__wbg_ptr);
         return ret;
+    }
+    /**
+     * @returns {boolean}
+     */
+    has_beatmap() {
+        const ret = wasm.aimengine_has_beatmap(this.__wbg_ptr);
+        return ret !== 0;
     }
     /**
      * Initializes the WebGL2 renderer and Valorant 1:1 camera on the given `<canvas>` element ID.
@@ -67,6 +80,30 @@ export class AimEngine {
         wasm.aimengine_resize(this.__wbg_ptr, width, height);
     }
     /**
+     * Rhythm mode: rebuilds the generated level from beat times and
+     * strengths (the frontend applies its offset/BPM tweaks beforehand).
+     * @param {number} bpm
+     * @param {Float32Array | number[]} times
+     * @param {Float32Array | number[]} strengths
+     * @param {number} duration
+     */
+    set_beatmap(bpm, times, strengths, duration) {
+        const val3 = +bpm;
+        const val4 = +duration;
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passArrayF32ToWasm0(times, wasm.__wbindgen_malloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passArrayF32ToWasm0(strengths, wasm.__wbindgen_malloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 4, 4); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
+            throw e;
+        }
+        wasm.aimengine_set_beatmap(this.__wbg_ptr, val3, ptr0, len0, ptr1, len1, val4);
+    }
+    /**
      * @param {boolean} enabled
      */
     set_counter_strafe(enabled) {
@@ -95,6 +132,13 @@ export class AimEngine {
      */
     set_sensitivity(sensitivity) {
         wasm.aimengine_set_sensitivity(this.__wbg_ptr, sensitivity);
+    }
+    /**
+     * Sets the song position (seconds) used as the rhythm clock.
+     * @param {number} seconds
+     */
+    set_song_time(seconds) {
+        wasm.aimengine_set_song_time(this.__wbg_ptr, seconds);
     }
     /**
      * Tints the targets (bots). Components are clamped to 0..1; the UI passes
@@ -129,6 +173,24 @@ export class AimEngine {
     }
 }
 if (Symbol.dispose) AimEngine.prototype[Symbol.dispose] = AimEngine.prototype.free;
+
+/**
+ * Analyzes mono PCM samples (`f32`, range -1..1) and returns the detected
+ * tempo, beat grid and strengths: `{ bpm, offset_ms, duration, beats }`.
+ * @param {Float32Array | number[]} samples
+ * @param {number} sample_rate
+ * @returns {any}
+ */
+export function analyze_track(samples, sample_rate) {
+    const val2 = +sample_rate;
+    const ptr0 = passArrayF32ToWasm0(samples, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.analyze_track(ptr0, len0, val2);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,
@@ -430,6 +492,10 @@ function __wbg_get_imports() {
         __wbg_linkProgram_dee7cda98bacb12f: function(arg0, arg1) {
             arg0.linkProgram(arg1);
         },
+        __wbg_new_37eb45aaf5eeb820: function() {
+            const ret = new Array();
+            return ret;
+        },
         __wbg_new_cd4348290afae586: function() {
             const ret = new Object();
             return ret;
@@ -437,6 +503,9 @@ function __wbg_get_imports() {
         __wbg_now_463ac581d2fc7ea3: function() {
             const ret = Date.now();
             return ret;
+        },
+        __wbg_set_d2d33b52458e984a: function(arg0, arg1, arg2) {
+            arg0[arg1 >>> 0] = arg2;
         },
         __wbg_set_e4b9a833d288759a: function(arg0, arg1, arg2) {
             arg0[arg1] = arg2;
@@ -657,6 +726,13 @@ function handleError(f, args) {
 
 function isLikeNone(x) {
     return x === undefined || x === null;
+}
+
+function passArrayF32ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 4, 4) >>> 0;
+    getFloat32ArrayMemory0().set(arg, ptr / 4);
+    WASM_VECTOR_LEN = arg.length;
+    return ptr;
 }
 
 function passStringToWasm0(arg, malloc, realloc) {

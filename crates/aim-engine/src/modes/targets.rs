@@ -9,6 +9,7 @@ impl ExerciseState {
             return;
         }
         match self.mode {
+            ExerciseMode::Beat => self.update_beat_targets(events),
             ExerciseMode::Tracking | ExerciseMode::StrafeTrack => {
                 self.update_tracking_target(dt);
             }

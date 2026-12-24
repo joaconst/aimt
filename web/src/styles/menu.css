@@ -470,7 +470,8 @@
   flex-direction: column;
 }
 
-#tab-modes {
+#tab-modes,
+#tab-beat {
   min-height: 100%;
 }
 
@@ -555,6 +556,295 @@
 .mode-row.active .mode-row-best {
   color: var(--m-invert-ink);
   opacity: 0.72;
+}
+
+/* Rhythm song panel (only visible while Ritmo is selected) */
+
+.beat-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 13px;
+  background: var(--m-surface);
+  border: 1px solid var(--m-rule);
+  border-radius: 2px;
+}
+
+.beat-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.beat-panel-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.beat-panel-heading .section-title {
+  font-size: 16px;
+}
+
+.beat-panel-heading .settings-hint {
+  margin: 0;
+  max-width: 58ch;
+}
+
+.beat-panel-actions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.beat-pick-btn {
+  flex-shrink: 0;
+}
+
+.beat-panel button:disabled,
+.beat-panel input:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.beat-empty {
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--m-bg);
+  border: 1px dashed var(--m-rule-strong);
+  border-radius: 2px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--m-muted);
+}
+
+/* Saved rhythm songs (IndexedDB library) */
+
+.beat-library {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.beat-library-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.beat-library-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 196px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--m-rule-strong) transparent;
+}
+
+.beat-library-list::-webkit-scrollbar {
+  width: 5px;
+}
+
+.beat-library-list::-webkit-scrollbar-thumb {
+  background: var(--m-rule-strong);
+}
+
+.beat-song-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 8px;
+  background: var(--m-bg);
+  border: 1px solid var(--m-rule);
+  border-radius: 2px;
+  transition: border-color 0.1s ease, background-color 0.1s ease;
+}
+
+.beat-song-row:hover {
+  border-color: var(--m-rule-strong);
+}
+
+.beat-song-row.active {
+  background: var(--m-surface-2);
+  border-color: var(--m-accent);
+}
+
+.beat-song-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  width: 100%;
+  padding: 3px 2px;
+  background: transparent;
+  border: none;
+  color: var(--m-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.beat-song-pick:disabled {
+  cursor: default;
+}
+
+.beat-song-row-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--m-ink);
+}
+
+.beat-song-row.active .beat-song-row-name {
+  color: var(--m-accent);
+}
+
+.beat-song-row-meta {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--m-muted);
+}
+
+.beat-song-remove {
+  height: 24px;
+  padding: 0 7px;
+  font-size: 10px;
+  line-height: 1;
+}
+
+.beat-loaded {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.beat-song {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  padding: 8px 10px;
+  background: var(--m-bg);
+  border: 1px solid var(--m-rule);
+  border-radius: 2px;
+}
+
+.beat-song-name {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: "Archivo", "Segoe UI", system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--m-ink);
+}
+
+.beat-song-meta {
+  font-size: 10.5px;
+  color: var(--m-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.beat-fields {
+  display: grid;
+  grid-template-columns: minmax(92px, 140px) minmax(0, 1fr);
+  align-items: end;
+  gap: 10px 16px;
+}
+
+.beat-bpm-input {
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  background: var(--m-bg);
+  color: var(--m-ink);
+  border: 1px solid var(--m-rule-strong);
+  border-radius: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+}
+
+.beat-bpm-input:focus {
+  border-color: var(--m-accent);
+  outline: none;
+}
+
+.beat-bpm-detected {
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--m-muted);
+}
+
+.beat-offset-field {
+  min-width: 0;
+}
+
+.beat-offset-field .ch-field-head {
+  align-items: center;
+}
+
+.beat-offset-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.beat-offset-reset {
+  height: 22px;
+  min-width: 24px;
+  padding: 0 6px;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.beat-offset-field input[type="range"] {
+  height: 30px;
+}
+
+.beat-offset-help {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--m-muted);
+}
+
+.beat-offset-help strong {
+  color: var(--m-ink);
+  font-weight: 600;
+}
+
+.beat-status {
+  min-height: 15px;
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--m-muted);
+}
+
+.beat-status.is-error {
+  color: var(--m-accent);
 }
 
 /* Crosshair + settings tabs */
@@ -1213,8 +1503,13 @@ details[open] > summary.ch-group-title::after {
   }
 
   .ch-fields,
-  .sound-grid {
+  .sound-grid,
+  .beat-fields {
     grid-template-columns: 1fr;
+  }
+
+  .beat-pick-btn {
+    width: 100%;
   }
 
   .sound-card:last-child:nth-child(odd) {

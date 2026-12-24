@@ -3,7 +3,7 @@ import { isTrackingMode, MODE_LABELS } from "./labels";
 import type { HudSnapshot } from "./types";
 import type { AimEngine } from "./wasm/aim_engine";
 
-/** Wires the Ejercicios / Mira / Ajustes tabs and selects one panel. */
+/** Wires the Ejercicios / Ritmo / Mira / Ajustes tabs and selects one panel. */
 export function setupMenuTabs(
   initialTab = "modes",
   onSelect?: (target: string) => void
@@ -13,6 +13,7 @@ export function setupMenuTabs(
   );
   const tabPanels: Record<string, HTMLElement> = {
     modes: byId<HTMLElement>("tab-modes"),
+    beat: byId<HTMLElement>("tab-beat"),
     crosshair: byId<HTMLElement>("tab-crosshair"),
     settings: byId<HTMLElement>("tab-settings"),
   };
@@ -68,9 +69,16 @@ export function createMenuSync(engine: AimEngine): () => void {
       }
       pauseStreak.textContent = String(hud.streak);
     }
-    playBtn.textContent = paused ? "Reanudar" : "Iniciar entrenamiento";
-    stageActionHint.textContent = paused
-      ? "Click en la arena para reanudar"
-      : "Click en la arena para comenzar";
+    if (paused) {
+      playBtn.textContent = "Reanudar";
+      stageActionHint.textContent = "Click en la arena para reanudar";
+    } else if (hud.mode === "beat" && !engine.has_beatmap()) {
+      // Rhythm needs a song before the round can start.
+      playBtn.textContent = "Agregar canción para empezar";
+      stageActionHint.textContent = "Agregá una canción para comenzar";
+    } else {
+      playBtn.textContent = "Iniciar entrenamiento";
+      stageActionHint.textContent = "Click en la arena para comenzar";
+    }
   };
 }
